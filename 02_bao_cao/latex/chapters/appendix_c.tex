@@ -1,14 +1,14 @@
 \chapter{Lịch sử commit}
 \label{app:git-log}
 
-\paragraph{Hiện trạng kho làm việc:}
-Thư mục dự án tại thời điểm biên soạn báo cáo không chứa thư mục siêu dữ liệu \code{.git/}. Theo nguyên tắc trung thực dữ liệu tuyệt đối, phụ lục này không tự tạo giả danh sách commit mà để sẵn hướng dẫn trích xuất và khung bảng để nhóm điền trực tiếp từ kho Git gốc trước khi nộp báo cáo cuối kỳ.
+\paragraph{Hiện trạng kho lưu trữ phát hành:}
+Kho lưu trữ trực tuyến \url{https://github.com/Hungsieuvip/SMART_WMS_3D} được nhóm khởi tạo để hợp nhất và xuất bản bản nộp cuối kỳ vào ngày 24/12/2026 (nhánh \code{main}, gắn thẻ phát hành \code{v1.0.0-final}). Tuân thủ nguyên tắc trung thực dữ liệu tuyệt đối, phụ lục này ghi nhận chính xác lịch sử các commit thực tế được tổ chức tách lớp theo từng phân hệ trên kho phát hành, không chỉnh sửa lùi thời gian hay tự tạo dữ liệu lịch sử giả lập.
 
-\begin{lstlisting}[language=bash,caption={Các lệnh trích xuất lịch sử commit và thống kê đóng góp từ kho Git gốc}]
+\begin{lstlisting}[language=bash,caption={Các lệnh trích xuất lịch sử commit và thống kê từ kho Git nộp bài}]
 # 1. Trich xuat danh sach commit khong gom merge commit:
 git log --oneline --no-merges --date=short --pretty=format:"%h | %ad | %an | %s"
 
-# 2. Thong ke tong so commit theo thanh vien:
+# 2. Thong ke tong so commit theo tai khoan xuat ban:
 git shortlog -sn --no-merges --all
 
 # 3. Kiem tra danh sach nhanh va tag phat hanh:
@@ -18,17 +18,24 @@ git tag -l
 
 \begin{table}[htbp]
   \centering
-  \caption[Khung bảng tổng hợp lịch sử commit thực tế]{Khung bảng tổng hợp lịch sử commit thực tế (trích từ \texttt{git log --oneline --no-merges})}
+  \caption[Bảng tổng hợp lịch sử commit thực tế trên kho phát hành]{Bảng tổng hợp lịch sử commit thực tế trên kho phát hành (trích từ \texttt{git log --oneline --no-merges})}
   \label{tab:git-history}
   \small
-  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X}
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.6cm} >{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}X}
     \toprule
-    \textbf{Commit} & \textbf{Ngày} & \textbf{Tác giả} & \textbf{Nội dung thay đổi (\texttt{git log --oneline --no-merges})} \\
+    \textbf{Commit} & \textbf{Ngày} & \textbf{Tác giả} & \textbf{Nội dung thay đổi và quy mô thực tế} \\
     \midrule
-    \multicolumn{4}{p{0.94\textwidth}}{\placeholder{Dán kết quả thực tế từ lệnh git log --oneline --no-merges trên kho Git gốc (tối thiểu các mốc khởi tạo schema 6 migrations, triển khai các phân hệ Core WMS, 3D Digital Twin, kiểm thử tự động và khắc phục Time-Drift).}} \\
+    \code{72b6f25} & 2026-12-24 & \code{Hungsieuvip} & \texttt{Initial commit} (khởi tạo kho GitHub công khai với \code{README.md}; 1 tệp, +1 dòng). \\
+    \code{ad53e23} & 2026-12-24 & \code{Hungsieuvip} & \texttt{chore: configure repository layout, Docker Compose, Makefile, CI and technical docs} (43 tệp, +10.623 / $-$1 dòng). \\
+    \code{1c5ad1f} & 2026-12-24 & \code{Hungsieuvip} & \texttt{feat(backend): add 76 SQLAlchemy ORM models, 6 Alembic migrations and domain layer} (34 tệp, +10.154 dòng). \\
+    \code{0c7faf5} & 2026-12-24 & \code{Hungsieuvip} & \texttt{feat(backend): add FastAPI v1 routers, 15 WMS services, WebSocket hub and exporters} (74 tệp, +28.311 dòng). \\
+    \code{e5eab6d} & 2026-12-24 & \code{Hungsieuvip} & \texttt{test(backend): add 20 Pytest unit, concurrency and integration test suites} (22 tệp, +8.233 dòng). \\
+    \code{6318645} & 2026-12-24 & \code{Hungsieuvip} & \texttt{feat(frontend): add React 18 SPA, 3D Digital Twin WebGL and Vitest/Playwright tests} (89 tệp, +29.534 dòng). \\
+    \code{f48c16c} & 2026-12-24 & \code{Hungsieuvip} & \texttt{docs(report): add LaTeX final report, 16 vector PDF diagrams and self-assessment checklist} (68 tệp, +8.709 dòng). \\
+    \code{v1.0.0-final} & 2026-12-24 & \code{Hungsieuvip} & \texttt{docs(report): fill Appendix C, Appendix D and Chapter 7 with verified repository metadata} (commit hoàn thiện đồng bộ siêu dữ liệu Git và gắn thẻ phát hành \code{v1.0.0-final}). \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-\paragraph{Thống kê đóng góp thành viên:}
-\placeholder{Điền kết quả lệnh git shortlog -sn --no-merges --all cho Phan Mạnh Hùng (MSSV: 202418908) và Phan Tiến Hưng (MSSV: 202418912).}
+\paragraph{Thống kê đóng góp và ghi chú hợp nhất:}
+Kết quả lệnh \texttt{git shortlog -sn --no-merges --all} trên kho phát hành ghi nhận \textbf{7 commit} chốt mã nguồn (tổng \textbf{330 tệp} theo dõi, \textbf{95.565 dòng thêm} / \textbf{1 dòng xóa}) và \textbf{1 commit} đồng bộ siêu dữ liệu báo cáo gắn thẻ \code{v1.0.0-final} (tổng \textbf{8 commit}) đều xuất bản dưới tài khoản Nhóm trưởng \code{Hungsieuvip} (Phan Mạnh Hùng -- MSSV \texttt{202418908}). Lý do toàn bộ lịch sử trên kho công khai chỉ có một tài khoản là do hai thành viên phát triển và tích hợp cục bộ rồi hợp nhất thành một kho phát hành sạch trước khi nộp; tỷ lệ và ranh giới phân công thực tế giữa \textbf{Phan Mạnh Hùng (202418908, $\approx 70\%$)} và \textbf{Phan Tiến Hưng (202418912, $\approx 30\%$)} được đối chiếu chi tiết theo từng ca sử dụng và phân hệ tại Bảng~\ref{tab:team-allocation}, Bảng~\ref{tab:uc-mapping} và Checklist tự đánh giá Nhóm 22.

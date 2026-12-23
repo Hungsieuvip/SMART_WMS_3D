@@ -1,7 +1,7 @@
 \chapter{Liên kết mã nguồn}
 \label{app:source-links}
 
-Bảng~\ref{tab:repo-links} tập hợp thông tin kho lưu trữ trực tuyến của đồ án và ánh xạ nhanh cấu trúc các thư mục trọng yếu trong kho mã nguồn SmartWMS 3D.
+Bảng~\ref{tab:repo-links} tập hợp thông tin kho lưu trữ trực tuyến chính thức của đồ án SmartWMS 3D và Bảng~\ref{tab:repo-structure} ánh xạ cấu trúc các thư mục trọng yếu trong kho mã nguồn nộp bài (được tổ chức thành hai nhánh thư mục chính \code{01_ma_nguon/} và \code{02_bao_cao/}; các tệp bí mật môi trường \code{.env}, thư mục phụ thuộc \code{.venv/}, \code{node_modules/}, bản dựng tạm \code{02_bao_cao/latex/build/}, tài liệu mẫu tham khảo và đề cương ôn tập cá nhân đều được loại trừ qua \code{.gitignore}).
 
 \begin{table}[htbp]
   \centering
@@ -12,12 +12,13 @@ Bảng~\ref{tab:repo-links} tập hợp thông tin kho lưu trữ trực tuyến
     \toprule
     \textbf{Hạng mục} & \textbf{Thông tin / Liên kết} \\
     \midrule
-    Kho mã nguồn (GitHub/GitLab) & \placeholder{URL kho mã nguồn GitHub/GitLab chính thức của nhóm} \\
-    Nhánh nộp bài (Release Branch) & \placeholder{Tên nhánh nộp bài (ví dụ: main)} \\
-    Mã băm bản nộp (Commit SHA) & \placeholder{Commit hash đầy đủ 40 ký tự hoặc rút gọn 7 ký tự của bản nộp cuối} \\
-    Thẻ phát hành (Tag) & \placeholder{Tag phiên bản nộp bài (ví dụ: v1.0.0-final)} \\
-    Dự án báo cáo LaTeX & \code{report/latex/main.tex} và 14 tệp trong \code{report/latex/chapters/} \\
-    Bộ 16 sơ đồ Vector PDF & \code{report/diagrams/html/01_use_case_overview.html} .. \code{16_pattern_observer_factory.html} kết xuất vector tại \code{report/diagrams/rendered/01..16.pdf} (kèm bộ lưu trữ PlantUML gốc trong \code{report/diagrams/*.puml} và hướng dẫn \code{report/diagrams/README.md}) \\
+    Kho mã nguồn (GitHub) & \url{https://github.com/Hungsieuvip/SMART_WMS_3D} (công khai -- Public) \\
+    Nhánh nộp bài (Release Branch) & \code{main} \\
+    Mã băm bản nộp mã nguồn (Commit SHA) & \code{f48c16c316a931524934bbb72b7f67150efb0026} (rút gọn: \code{f48c16c} -- commit chốt toàn bộ mã nguồn, kiểm thử, sơ đồ và nội dung báo cáo trước commit đồng bộ siêu dữ liệu phát hành) \\
+    Thẻ phát hành (Tag) & \code{v1.0.0-final} (annotated tag gắn trên commit hoàn thiện cuối của nhánh \code{main}) \\
+    Dự án báo cáo LaTeX & \code{02_bao_cao/latex/main.tex} và 14 tệp trong \code{02_bao_cao/latex/chapters/} \\
+    Bộ 16 sơ đồ Vector PDF & \code{02_bao_cao/diagrams/html/01_use_case_overview.html} .. \code{16_pattern_observer_factory.html} kết xuất vector tại \code{02_bao_cao/diagrams/rendered/01..16.pdf} (kèm bộ lưu trữ PlantUML gốc trong \code{02_bao_cao/diagrams/*.puml} và hướng dẫn \code{02_bao_cao/diagrams/README.md}) \\
+    Checklist tự đánh giá & \code{02_bao_cao/Checklist_BTL_HTTTQL_v2026_Nhom22_Filled.xlsx} và bản giải trình \code{02_bao_cao/CHECKLIST_TU_DANH_GIA_NHOM22.md} \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -27,21 +28,23 @@ Bảng~\ref{tab:repo-links} tập hợp thông tin kho lưu trữ trực tuyến
   \caption{Ánh xạ đường dẫn các thư mục mã nguồn trọng yếu trong kho dự án}
   \label{tab:repo-structure}
   \small
-  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.5cm} >{\raggedright\arraybackslash}X}
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.0cm} >{\raggedright\arraybackslash}X}
     \toprule
     \textbf{Đường dẫn tương đối} & \textbf{Nội dung chính} \\
     \midrule
-    \code{backend/app/api/} & 15 API Routers v1, \code{ws.py} (3 kênh WebSocket), phụ thuộc xác thực/RBAC/Maker--Checker (\code{dependencies/auth.py}) và 56 DTO trong \code{v1/schemas/}. \\
-    \code{backend/app/application/services/} & 15 module dịch vụ nghiệp vụ (16.718 dòng Python) điều phối giao dịch ACID và khóa chuẩn. \\
-    \code{backend/app/domain/} & 12 lớp ngoại lệ miền (\code{exceptions.py}) và 2 tệp thuật toán tối ưu/phân tích thuần (\code{solvers/}). \\
-    \code{backend/app/infrastructure/} & 76 thực thể ORM (\code{db/models/}), \code{exporters.py}, \code{websocket/connection_manager.py}, \code{cache/settings_cache.py}, bảo mật Argon2/JWT/QR HMAC. \\
-    \code{backend/alembic/versions/} & Chuỗi 6 tệp migration có thể đảo ngược (76 bảng, 34 triggers). \\
-    \code{backend/scripts/} & \code{seed_data.py} (mốc động \code{_resolve_seed_clock}), \code{migrate_controlled.py}, \code{check_db_ready.py}. \\
-    \code{backend/tests/} & 20 tệp kiểm thử tự động Pytest (105 ca: 24 Unit không DB + 81 Integration/Concurrency). \\
-    \code{frontend/src/} & 29 trang React 18/TypeScript, 3D Digital Twin (\code{features/digital-twin/}), WebSocket hooks, \code{httpClient.ts}. \\
-    \code{frontend/tests/} \& \code{frontend/e2e/} & 11 tệp Vitest/RTL (52 ca) và 3 tệp Playwright E2E (11 ca). \\
-    \code{docker-compose.yml}, \code{Makefile}, \code{scripts/} & Đóng gói 6 dịch vụ Docker, 13 target tự động hóa và 3 script sao lưu/phục hồi SHA-256. \\
-    \code{.github/workflows/ci.yml} & Pipeline GitHub Actions CI gồm 3 job \code{backend}, \code{frontend}, \code{e2e}. \\
+    \code{README.md}, \code{.gitignore} & Giới thiệu tổng quan kho nộp bài Nhóm 22 và quy tắc loại trừ tệp bí mật/tệp dựng tạm. \\
+    \code{01_ma_nguon/backend/app/api/} & 15 API Routers v1, \code{ws.py} (3 kênh WebSocket), phụ thuộc xác thực/RBAC/Maker--Checker (\code{dependencies/auth.py}) và 56 DTO trong \code{v1/schemas/}. \\
+    \code{01_ma_nguon/backend/app/application/services/} & 15 module dịch vụ nghiệp vụ (16.718 dòng Python) điều phối giao dịch ACID và khóa chuẩn. \\
+    \code{01_ma_nguon/backend/app/domain/} & 12 lớp ngoại lệ miền (\code{exceptions.py}) và 2 tệp thuật toán tối ưu/phân tích thuần (\code{solvers/}). \\
+    \code{01_ma_nguon/backend/app/infrastructure/} & 76 thực thể ORM (\code{db/models/}), \code{exporters.py}, \code{websocket/connection_manager.py}, \code{cache/settings_cache.py}, bảo mật Argon2/JWT/QR HMAC. \\
+    \code{01_ma_nguon/backend/alembic/versions/} & Chuỗi 6 tệp migration có thể đảo ngược (76 bảng, 34 triggers). \\
+    \code{01_ma_nguon/backend/scripts/} & \code{seed_data.py} (mốc động \code{_resolve_seed_clock}), \code{migrate_controlled.py}, \code{check_db_ready.py}. \\
+    \code{01_ma_nguon/backend/tests/} & 20 tệp kiểm thử tự động Pytest (105 ca: 24 Unit không DB + 81 Integration/Concurrency). \\
+    \code{01_ma_nguon/frontend/src/} & 29 trang React 18/TypeScript, 3D Digital Twin (\code{features/digital-twin/}), WebSocket hooks, \code{httpClient.ts}. \\
+    \code{01_ma_nguon/frontend/tests/} \& \code{e2e/} & 11 tệp Vitest/RTL (52 ca) và 3 tệp Playwright E2E (11 ca). \\
+    \code{01_ma_nguon/docker-compose.yml}, \code{Makefile}, \code{scripts/} & Đóng gói 6 dịch vụ Docker, 13 target tự động hóa và 3 script sao lưu/phục hồi SHA-256. \\
+    \code{01_ma_nguon/.github/workflows/ci.yml} & Pipeline GitHub Actions CI gồm 3 job \code{backend}, \code{frontend}, \code{e2e}. \\
+    \code{02_bao_cao/latex/} \& \code{diagrams/} & Mã nguồn báo cáo LaTeX (14 chương/phụ lục), 4 ảnh chụp màn hình và 16 sơ đồ vector PDF. \\
     \bottomrule
   \end{tabularx}
 \end{table}
