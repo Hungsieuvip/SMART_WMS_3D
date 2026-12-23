@@ -1,0 +1,42 @@
+# === Excluded local-only folders (not published to public GitHub repo) ===
+03_de_cuong/
+02_bao_cao/tai_lieu_mau/
+02_bao_cao/latex/build/
+02_bao_cao/SmartWMS3D_BaoCao_Nhom22_Overleaf.zip
+
+# === Environment & Secrets (NEVER commit) ===
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.dev_emails/
+
+# === Node / Frontend / Playwright ===
+node_modules/
+dist/
+playwright-report/
+test-results/
+.vite/
+
+# === Backups, Local DB dumps & OS ===
+backups/
+*.dump
+*.sql
+*.tar.gz
+*.log
+.DS_Store
+Thumbs.db
