@@ -1,0 +1,107 @@
+@startuml 09_seq_outbound_fefo_pick
+' SmartWMS 3D — Sequence Diagram: Xuất kho FEFO/FIFO -> Pick Tasks (Short-Pick) -> Dispatch & 3D Sync
+' Đối chiếu: operations.py, operations_service.py (L907, L1050, L1101, L1209),
+'            batch_inventory_service.py (L222), connection_manager.py (L187)
+
+autonumber
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam maxMessageSize 200
+
+actor "WAREHOUSE_MANAGER /\nINVENTORY_CONTROLLER" as WM
+actor "PICKING_DISPATCH_STAFF" as PS
+participant "operations.py\n(FastAPI Router)" as Router
+participant "operations_service.py" as Svc
+database "PostgreSQL 16\n(AsyncSession UoW)" as DB
+participant "ws_manager\n(ConnectionManager)" as WS
+
+== Pha 1: Phân bổ Tồn kho FEFO / FIFO & Sinh Pick Tasks (BR-02, BR-09, BR-10) ==
+WM -> Router : POST /api/v1/outbound-orders/{id}/allocate\n[require_permissions("outbound:approve")]
+Router -> Svc : allocate_outbound_order(session, actor, order_id)
+Svc -> DB : SELECT OutboundOrder (items) FOR UPDATE\n+ enforce_warehouse_scope()
+
+alt oo.status != "APPROVED"
+  Svc --x Router : raise InvalidStateTransitionException (409)
+  Router --x WM : 409 INVALID_STATE_TRANSITION
+end
+
+loop Với từng dòng OutboundOrderItem trong oo.items
+  Svc -> DB : Truy vấn ứng viên InventoryStock JOIN Batch JOIN WarehouseBin\nWHERE Batch.status='RELEASED' AND (expiry_date IS NULL OR expiry_date > today)\nAND qty_available > 0\nORDER BY (FEFO: expiry_date ASC, received_at ASC | FIFO: received_at ASC)
+end
+
+Svc -> DB : lock_stocks_canonical(session, all_pairs)\n[1 lượt khóa FOR UPDATE toàn cục theo (bin_id ASC, batch_id ASC)]
+
+loop Với từng dòng item cần phân bổ (remaining = item.requested_qty)
+  loop Duyệt từng ứng viên (stk, b_cand, bn_cand) đã khóa
+    break Khi remaining <= 0 (đủ số lượng)
+      Svc -> Svc : Kết thúc vòng chọn ứng viên cho item
+    end
+    Svc -> Svc : take = min(stk.qty_available, remaining)\nremaining -= take
+  end
+  alt remaining > 0 (Không đủ tồn kho khả dụng hợp lệ)
+    Svc --x Router : raise InsufficientStockException\n(409 INSUFFICIENT_ELIGIBLE_STOCK)
+    Router --x WM : 409 JSON Error Envelope (Rollback toàn giao dịch)
+  else Đủ tồn kho
+    Svc -> DB : Tăng stk.qty_reserved += take,\nINSERT PickTask(status="PENDING", sequence_order=seq),\nINSERT BatchEvent("RESERVED", delta=-take)
+  end
+end
+
+opt Phiếu xuất liên kết SalesOrder (oo.sales_order_id != None)
+  Svc -> DB : Cập nhật SalesOrderItem.allocated_qty\nvà SalesOrder.status = "ALLOCATED"
+end
+
+Svc -> DB : OutboundOrder.status = "ALLOCATED"\n+ append_audit_log("ALLOCATE") + COMMIT
+Router --> WM : 200 OK {status: "ALLOCATED", pick_tasks[]}
+
+== Pha 2: Thực thi Pick Tasks & Xử lý Short-Pick (BR-13, M1 Scan Proof) ==
+loop Với từng PickTask của phiếu xuất
+  opt Ghi nhận bắt đầu soạn hàng (KPI năng suất)
+    PS -> Router : POST /outbound-orders/{order_id}/pick-tasks/{task_id}/start
+    Router -> Svc : start_pick_task(session, actor, order_id, task_id)
+    Svc -> DB : PickTask.status = "IN_PROGRESS", started_at = now\nOutboundOrder.status = "PICKING" + COMMIT
+  end
+
+  PS -> Router : POST /outbound-orders/{order_id}/pick-tasks/{task_id}/complete\n[require_permissions("outbound:execute")]
+  Router -> Svc : complete_pick_task(session, actor, order_id, task_id, qty_picked, scan_proof)
+  Svc -> DB : SELECT OutboundOrder & PickTask FOR UPDATE
+  opt Có cấu hình xác thực quét M1
+    Svc -> Svc : enforce_operational_scan_proof(operation_type="PICKING",\nexpected_bin_id=pt.bin_id, expected_batch_id=pt.batch_id)
+  end
+  alt short_diff = qty_to_pick - qty_picked > 0 (Short-Pick)
+    Svc -> DB : PickTask.status = "SHORT_PICKED"\nlock_stocks_canonical([(pt.bin_id, pt.batch_id)])\nGiải phóng stk.qty_reserved -= short_diff ngay lập tức\nINSERT BatchEvent("SHORT_PICKED")
+  else Lấy đủ số lượng (short_diff == 0)
+    Svc -> DB : PickTask.status = "COMPLETED"\nINSERT BatchEvent("PICKED")
+  end
+  Svc -> DB : Cập nhật ooi.picked_qty += qty_picked,\nappend_audit_log("PICK_COMPLETE") + COMMIT
+  Router --> PS : 200 OK {task_id, status, qty_picked}
+end
+
+== Pha 3: Xuất kho chính thức (Dispatch), Trừ tồn & Đồng bộ 3D Twin ==
+PS -> Router : POST /api/v1/outbound-orders/{order_id}/dispatch\n[require_permissions("outbound:execute")]
+Router -> Svc : dispatch_outbound_order(session, actor, order_id)
+Svc -> DB : SELECT OutboundOrder (items, pick_tasks) FOR UPDATE
+
+alt Còn PickTask ở trạng thái PENDING hoặc IN_PROGRESS
+  Svc --x Router : raise ConflictException (409 PICK_TASKS_INCOMPLETE)
+  Router --x PS : 409 JSON Error Envelope
+else Toàn bộ PickTask đã kết thúc
+  Svc -> DB : lock_stocks_canonical([(t.bin_id, t.batch_id)...])
+  loop Với từng PickTask có qty_picked > 0
+    Svc -> DB : Trừ stk.qty_on_hand -= qty_picked\nvà stk.qty_reserved -= qty_picked\nINSERT BatchEvent("DISPATCHED", delta=-qty_picked)
+  end
+  Svc -> DB : session.flush() [đồng bộ trước khi kiểm tra cạn lô]
+  loop Với từng batch_id đã xuất (sắp xếp theo id)
+    opt SUM(InventoryStock.qty_on_hand) == 0
+      Svc -> DB : Chuyển Batch.status = "DEPLETED"
+    end
+  end
+  opt Liên kết SalesOrder (BR-13)
+    Svc -> DB : Cộng SalesOrderItem.shipped_qty;\nchỉ đổi SalesOrder.status="SHIPPED" nếu đủ 100% dòng
+  end
+  Svc -> DB : OutboundOrder.status = "DISPATCHED"\n+ append_audit_log("DISPATCH") + COMMIT
+  Svc -> WS : broadcast_warehouse(wh_id, "OUTBOUND_DISPATCHED", ...)\n[tăng scene_sequence + PG NOTIFY]
+  WS --> PS : Cập nhật mô hình 3D Digital Twin realtime
+  Router --> PS : 200 OK {status: "DISPATCHED"}
+end
+
+@enduml

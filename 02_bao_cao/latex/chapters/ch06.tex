@@ -1,0 +1,162 @@
+\chapter{Kiểm thử và đánh giá}
+
+Chương này tổng hợp phương pháp kiểm thử, số liệu kiểm chứng thực tế chạy trực tiếp trên kho mã nguồn trong các ngày 18--19/12/2026, quá trình phát hiện và khắc phục triệt để 4 ca lỗi trôi thời gian (\textit{Time-Drift}), danh mục ca kiểm thử tiêu biểu và kịch bản trình diễn đầu--cuối đa vai trò.
+
+\section{Phương pháp và kết quả kiểm thử}
+\label{sec:testing-results}
+
+\subsection{Chiến lược kiểm thử đa tầng}
+
+Hệ thống áp dụng chiến lược kiểm thử năm lớp kết hợp phân tích tĩnh và thực thi tự động:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Phân tích mã tĩnh (Static Analysis):} \texttt{ruff} kiểm tra phong cách/lỗi logic Python theo 6 nhóm luật (\texttt{E, F, I, W, UP, B}); \texttt{mypy} kiểm tra kiểu tĩnh trên 88 tệp mã nguồn \code{backend/app/}; \texttt{tsc --noEmit} kiểm tra kiểu chặt (\textit{strict mode}) trên toàn bộ mã nguồn TypeScript Frontend.
+  \item \textbf{Kiểm thử đơn vị thuần không CSDL (Pure Unit Tests):} Cô lập các thuật toán tối ưu hóa (\code{optimization_solvers.py}), phân tích tồn kho ABC--XYZ/Aging/Forecast/ROP (\code{inventory_intelligence_solvers.py}), khử công thức Excel/PDF UTF-8 (\code{exporters.py}), bộ lọc ẩn thông tin log (\code{SensitiveDataFilter}), giới hạn tốc độ trượt (\code{SlidingWindowRateLimiter}) và 7 Feature Flags.
+  \item \textbf{Kiểm thử tích hợp, đồng thời và bảo mật trên PostgreSQL 16 thật (\code{wms_test_db}):} Tệp \code{backend/tests/conftest.py} chạy trên nền \texttt{pytest} và \texttt{pytest-asyncio}~\cite{pytest}, dựng sẵn schema từ 6 Alembic migrations và dữ liệu chuẩn, cô lập phần lớn ca kiểm thử bằng giao dịch lồng nhau (\texttt{SAVEPOINT}) tự hoàn tác sau mỗi ca; riêng 4 ca kiểm thử đồng thời (\textit{concurrency}) và đồng bộ đa worker PostgreSQL \texttt{LISTEN/NOTIFY} mở kết nối trực tiếp từ \code{test_engine} để xác minh khóa \texttt{FOR UPDATE} thật sự giữa nhiều giao dịch song song.
+  \item \textbf{Kiểm thử đơn vị và giao diện Frontend (Vitest + React Testing Library + jsdom):} Xác minh định dạng số/tiền tệ/ngày Việt Nam, cơ chế tự động làm mới phiên cookie \texttt{401} không tạo yêu cầu trùng lặp, bảng màu 3D Digital Twin (gồm màu đỏ thẫm \texttt{\#be123c} cho lô bị thu hồi), ma trận phân quyền RBAC và 7 Feature Flags trên giao diện~\cite{vitest}.
+  \item \textbf{Kiểm thử trình duyệt đầu--cuối (Playwright Chromium):} Gồm 3 tệp đặc tả (\code{auth_recovery_sessions.spec.ts} [4 ca], \code{lean_wms_streamlined.spec.ts} [2 ca], \code{smartwms_critical_flows.spec.ts} [5 ca], tổng 11 ca) được định nghĩa chạy tự động trong job \texttt{e2e} của CI~\cite{playwright}.
+\end{enumerate}
+
+\subsection{Bảng tổng hợp kết quả kiểm thử thực tế}
+
+Bảng~\ref{tab:test-summary} báo cáo nguyên trạng kết quả chạy thực tế các lệnh kiểm tra trên máy phát triển ngày 18--19/12/2026.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tổng hợp kết quả kiểm thử tĩnh và tự động thực tế trên kho mã nguồn SmartWMS 3D}
+  \label{tab:test-summary}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{3.3cm} c >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Hạng mục} & \textbf{Lệnh thực thi} & \textbf{Kết quả} & \textbf{Phạm vi và ghi chú kiểm chứng} \\
+    \midrule
+    Backend Linter & \code{.venv/bin/ruff check app scripts tests} & \textbf{ĐẠT (0 lỗi)} & Kiểm tra toàn bộ mã nguồn, script và 20 tệp test Backend. \\
+    Backend Typecheck & \code{.venv/bin/mypy app} & \textbf{ĐẠT (0 lỗi)} & Kiểm tra kiểu tĩnh trên 88 tệp nguồn \code{backend/app/}. \\
+    Backend Unit Tests (không DB) & Nằm trong \code{.venv/bin/pytest -q} & \textbf{24 / 24 ĐẠT} & Chạy hoàn toàn trên bộ nhớ: solvers, GoF Strategy/Registry (OCP), exporters, flags, password policy, QR HMAC, rate limit. \\
+    Backend Integration \& Concurrency & \code{.venv/bin/pytest -q} & \textbf{81 / 81 ĐẠT} & Tổng \textbf{105 / 105 ĐẠT} (20 tệp, 37,88s trên \code{wms_test_db}); 100\% PASS sau khắc phục Time-Drift. \\
+    Frontend Typecheck & \code{npm run typecheck} & \textbf{ĐẠT (0 lỗi)} & \code{tsc --noEmit} chế độ TypeScript strict trên \code{src/} và \code{tests/}. \\
+    Frontend Unit/UI Tests & \code{npm run test} (\code{vitest run}) & \textbf{52 / 52 ĐẠT} & 11 tệp kiểm thử (5,10s) trên \code{jsdom} + React Testing Library. \\
+    Browser E2E (Playwright) & \code{npm run test:e2e} (3 tệp, 11 ca) & \textbf{11 / 11 ĐẠT} & Chạy trực tiếp trên Chromium + WebGL SwiftShader (1,3 phút) với \code{wms_e2e_db} sạch; 100\% PASS. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Đối chiếu định lượng kiểm thử cho nhóm 02 sinh viên:}
+Tính trên toàn dự án ngày 19/12/2026, bộ kiểm thử tự động đạt tuyệt đối \textbf{168/168 ca ĐẠT (100\%)}, bao gồm \textbf{24 ca Unit Test Backend thuần không cần CSDL} (vượt ngưỡng $\ge 18$ ca cho nhóm 02 sinh viên), \textbf{81 ca Integration/Concurrency/Security Test trên PostgreSQL thật}, \textbf{52 ca Unit/UI Frontend (Vitest)} và \textbf{11 ca E2E trình duyệt thật (Playwright Chromium)}. Trong quá trình chạy Playwright E2E, lượt thử đầu tiên còn ghi nhận trực tiếp cơ chế bảo mật \code{LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE=10} tự động chặn tài khoản \code{admin_sys} ở lần đăng nhập thứ 11 trong 60 giây (\texttt{429}); sau khi cấu hình biến môi trường phiên test lên \texttt{200} (tương đương CI), toàn bộ 11/11 ca trình duyệt đều đạt xanh.
+
+\subsection{Minh bạch quá trình phát hiện và khắc phục 4 ca lỗi Time-Drift (93/97 $\rightarrow$ 97/97 ĐẠT)}
+
+Trong đợt kiểm chứng lần đầu ngày 18--19/12/2026, bộ \texttt{pytest} ghi nhận \textbf{93/97 ĐẠT} và \textbf{4 ca thất bại} do hai cơ chế trôi thời gian (\textit{Time-Drift}) độc lập. Nhóm đã khoanh vùng nguyên nhân gốc và xử lý triệt để mà không làm yếu bất kỳ assertion nghiệp vụ nào:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Nguyên nhân A -- Hằng ngày cố định trong dữ liệu mẫu (từng làm trượt 3 ca):} Trước khi sửa, \code{backend/scripts/seed_data.py} gán cứng mốc \texttt{T0\_DATE = date(2026, 12, 2)}. Khi chạy kiểm thử vào ngày 18--19/12/2026, hai lô hàng \texttt{RELEASED} là \texttt{LOT-202609-001} (+12 ngày $\rightarrow$ 14/12/2026) và \texttt{LOT-202610-006} (+15 ngày $\rightarrow$ 17/12/2026) đã vượt qua \texttt{date.today()}, khiến bộ lọc FEFO (\texttt{expiry\_date > today}) loại bỏ hợp lệ hai lô này và làm trượt 3 ca \code{test_m2_elt_backfill_8_dq_checks_and_auto_expire}, \code{test_e2e_outbound_fefo_short_pick_and_overstock_rejection} và \code{test_scenario_3_order_fefo_outbound_and_3d_sync}. \\
+  \textit{Khắc phục:} Thay cặp hằng tĩnh bằng hàm \code{_resolve_seed_clock(reference_utc: datetime | None = None)} (\code{seed_data.py}, L77--94 và L294--303) tính mốc động theo \texttt{(datetime.now(UTC).replace(microsecond=0), date.today())}, đồng thời giữ tham số \texttt{reference\_utc} cho kiểm thử xác định. Toàn bộ hợp đồng đối soát tính tay (\texttt{18.500 = 24.000 - 5.380 - 120}, QC \texttt{9/12 = 75,00\%}) được bảo toàn 100\%.
+  \item \textbf{Nguyên nhân B -- Truy vấn chọn mẫu thiếu cửa sổ 30 ngày trong kiểm thử (từng làm trượt 1 ca):} Ca \code{test_phase2_digital_twin_flags_and_pick_velocity_bugfix} (\code{backend/tests/test_phase2_streamlining.py}, L195--204) truy vấn một \texttt{PickTask} hoàn tất mà không lọc \texttt{completed\_at >= now - 30 days} và không sắp xếp, nên chọn trúng tác vụ cũ cách 40--70 ngày ngoài cửa sổ trượt 30 ngày của \code{warehouse_service.py} (L376), dẫn đến \texttt{pick\_count\_30d == 0}. \\
+  \textit{Khắc phục:} Bổ sung bộ lọc \texttt{PickTask.completed\_at >= datetime.now(UTC) - timedelta(days=30)} kèm \texttt{.order\_by(PickTask.completed\_at.desc())} khớp đúng định nghĩa nghiệp vụ \texttt{pick\_count\_30d}, đồng thời thêm mã \texttt{task\_code="PCK-PICKVEL-001"} bắt buộc cho nhánh tạo mẫu dự phòng (L194--207, L237--250) và giữ nguyên assertion \texttt{matched\_bin["pick\_count\_30d"] >= 1}.
+\end{enumerate}
+
+\subsection{Bảng các ca kiểm thử tiêu biểu}
+
+Bảng~\ref{tab:representative-tests} chọn lọc 14 ca kiểm thử tiêu biểu nhất đại diện cho cả hai phía Backend và Frontend, trích đúng tên tệp và tên hàm trong kho mã nguồn.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{1.5cm} >{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}p{4.9cm} >{\raggedright\arraybackslash}p{2.3cm} c}
+  \caption{Danh mục 14 ca kiểm thử tiêu biểu đại diện cho Unit (OOP/OCP), Integration, Concurrency, Security và UI}
+  \label{tab:representative-tests} \\
+  \toprule
+  \textbf{Loại} & \textbf{Tệp kiểm thử} & \textbf{Tên ca kiểm thử thực tế} & \textbf{Quy tắc / Mục tiêu} & \textbf{KQ} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Loại} & \textbf{Tệp kiểm thử} & \textbf{Tên ca kiểm thử thực tế} & \textbf{Quy tắc / Mục tiêu} & \textbf{KQ} \\
+  \midrule
+  \endhead
+  \midrule
+  \multicolumn{5}{r}{\textit{(Còn tiếp trang sau)}} \\
+  \endfoot
+  \bottomrule
+  \endlastfoot
+  Unit (BE) & \code{test_oop_strategies_and_security_unit.py} & \code{test_allocation_strategy_open_closed_custom_lifo_registration} & GoF Strategy + Registry (OCP): đăng ký \texttt{LIFO} mới không sửa lớp cũ & ĐẠT \\
+  Unit (BE) & \code{test_oop_strategies_and_security_unit.py} & \code{test_report_export_strategy_open_closed_custom_csv_registration} & GoF Strategy + Registry (OCP): mở rộng xuất \texttt{CSV} động không sửa router & ĐẠT \\
+  Unit (BE) & \code{test_optimization_phase7.py} & \code{test_unit_fifo_fefo_recommendation_strict_guards} & \texttt{BR-09}, \texttt{BR-10}: lọc lô hết hạn/cách ly, chọn đúng FEFO/FIFO & ĐẠT \\
+  Unit (BE) & \code{test_optimization_phase7.py} & \code{test_unit_slotting_respects_storage_and_capacity_constraints} & \texttt{BR-05}, \texttt{BR-06}: Slotting tôn trọng vùng nhiệt độ \& tải trọng & ĐẠT \\
+  Unit (BE) & \code{test_m3_procurement_workflows_and_twin.py} & \code{test_m3_unit_aisle_aware_picking_path_never_clips_racks_and_rebalance_reduces_stddev} & Thuật toán 3D lối đi không cắt xuyên kệ \& giảm độ lệch tải & ĐẠT \\
+  Unit (BE) & \code{test_m0_hardening_and_integrity.py} & \code{test_m0_exporters_formula_sanitization_utf8_pdf_and_log_filter} & \texttt{BR-23}: chống Excel Injection, PDF tiếng Việt \& ẩn mật khẩu log & ĐẠT \\
+  DB / ACID & \code{test_database_schema_and_relationships.py} & \code{test_seed_reconciliation_contract} & Đối soát tồn \texttt{18.500 = 24.000 - 5.380 - 120} \& QC 75\% & ĐẠT \\
+  DB / ACID & \code{test_database_schema_and_relationships.py} & \code{test_append_only_triggers_block_update_and_delete} & \texttt{BR-03}, \texttt{BR-04}: Trigger chặn UPDATE/DELETE sổ cái & ĐẠT \\
+  Concur. & \code{test_m0_hardening_and_integrity.py} & \code{test_m0_canonical_stock_lock_and_header_for_update_isolation} & \texttt{BR-02}: 2 phiên song song khóa chuẩn không deadlock/âm tồn & ĐẠT \\
+  Realtime & \code{test_m0_hardening_and_integrity.py} & \code{test_m0_multi_worker_pg_listen_notify_cross_worker_delivery} & \texttt{BR-16}: Đồng bộ WS liên tiến trình qua PG \texttt{LISTEN/NOTIFY} & ĐẠT \\
+  Security & \code{test_auth_recovery_and_sessions.py} & \code{test_gate2_warehouse_scope_qc_scan_label_recall_reports_and_workflows} & \texttt{BR-20}: Cô lập dữ liệu theo phạm vi kho \texttt{403 SCOPE\_FORBIDDEN} & ĐẠT \\
+  E2E API & \code{test_phase4_core_wms_e2e.py} & \code{test_scenario_1_direct_inbound_qr_scan_qc_pass_putaway_and_ledger} & Chu trình Nhập $\rightarrow$ Quét QR $\rightarrow$ QC $\rightarrow$ Putaway $\rightarrow$ Sổ cái & ĐẠT \\
+  UI (FE) & \code{frontend/tests/auth_and_client.test.tsx} & \texttt{serializes concurrent 401 responses into a single /auth/refresh request} & Không lưu token ở \texttt{localStorage}, chống gọi trùng refresh & ĐẠT \\
+  UI (FE) & \code{frontend/tests/phase2_streamlining.test.tsx} & \texttt{renders RECALLED bins in crimson red (\#be123c) across all 3 kept heatmap modes} & 3D Twin hiển thị đỏ thẫm \texttt{\#be123c} ưu tiên tuyệt đối cho lô thu hồi & ĐẠT \\
+\end{longtable}
+
+\section{Kịch bản trình diễn end-to-end}
+\label{sec:e2e-demo-scenario}
+
+Để minh họa trọn vẹn khả năng phối hợp liên phân hệ, phân quyền RBAC 7 vai trò, quy tắc Maker--Checker và đồng bộ 3D Digital Twin theo thời gian thực, kịch bản trình diễn đầu--cuối sử dụng 6 tài khoản mẫu đã khởi tạo sẵn (mật khẩu chung \texttt{Password123!}) qua 10 bước nối tiếp nhau trong Bảng~\ref{tab:e2e-demo-steps}.
+
+\begin{longtable}{c >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{4.8cm} >{\raggedright\arraybackslash}p{5.5cm}}
+  \caption{Kịch bản trình diễn end-to-end đa vai trò trên chế độ Lean Core WMS}
+  \label{tab:e2e-demo-steps} \\
+  \toprule
+  \textbf{Bước} & \textbf{Tài khoản} & \textbf{Thao tác trên giao diện / API} & \textbf{Kết quả kỳ vọng \& Dấu vết kiểm chứng} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Bước} & \textbf{Tài khoản} & \textbf{Thao tác trên giao diện / API} & \textbf{Kết quả kỳ vọng \& Dấu vết kiểm chứng} \\
+  \midrule
+  \endhead
+  \midrule
+  \multicolumn{4}{r}{\textit{(Còn tiếp trang sau)}} \\
+  \endfoot
+  \bottomrule
+  \endlastfoot
+  1 & \code{staff_nhap} & Đăng nhập \code{/login}; thử mở \code{/users} và \code{/settings}. & Nhận cookie \texttt{HttpOnly}; menu ẩn chức năng quản trị; gọi trực tiếp API quản trị bị chặn \texttt{403 PERMISSION\_DENIED}. \\
+  2 & \code{staff_nhap} & Tạo phiếu nhập tại kho \texttt{WH-HCM-01}, xác nhận và tiếp nhận hàng (\code{POST /inbound-orders/{id}/receive}); thử nhập vượt dung sai 150\%. & Nhập vượt dung sai bị chặn \texttt{422} (\texttt{BR-12}); nhập hợp lệ sinh \texttt{Batch} mới ở \texttt{PENDING\_QC}, tạo mã QR HMAC-SHA256 và ghi sự kiện \texttt{RECEIVED}. \\
+  3 & \code{qc_vien} & Mở \code{/quality-control}, kiểm định lô vừa nhập kết quả \texttt{PASS} (\code{POST /qc-inspections}). & Lô chuyển từ \texttt{PENDING\_QC} sang \texttt{RELEASED}, giải phóng \texttt{qty\_quarantined} tại Staging Bin, cập nhật tỷ lệ QC đạt. \\
+  4 & \code{staff_nhap} & Thực hiện Split Putaway sang 2 ô kệ tương thích nhiệt độ (\code{POST /inbound-orders/{id}/putaway}); thử xếp hàng lạnh vào kệ thường. & Kệ sai vùng nhiệt độ bị chặn \code{409 STORAGE_INCOMPATIBILITY} (\texttt{BR-06}); Putaway hợp lệ cập nhật tồn đích, ghi \texttt{PUTAWAY} và tăng \texttt{scene\_sequence}. \\
+  5 & \code{mgr_kho} & Mở song song \code{/digital-twin} trên tab thứ hai trước và sau Bước 4. & WebSocket \code{/ws/warehouse/{id}} nhận sự kiện tự động, \texttt{InstancedBinsMesh} đổi màu ô kệ tức thời không cần tải lại trang. \\
+  6 & \code{mgr_kho} & Tạo phiếu xuất chọn chiến lược \texttt{FEFO}, phê duyệt và bấm Phân bổ (\code{POST /outbound-orders/{id}/allocate}). & Hệ thống tự chọn lô \texttt{RELEASED} có hạn gần nhất, tăng \texttt{qty\_reserved} và sinh danh sách \texttt{PickTask} theo thứ tự ưu tiên. \\
+  7 & \code{staff_xuat} & Mở \code{/outbound}, bắt đầu và hoàn tất các \texttt{PickTask}, sau đó bấm Xuất kho (\code{POST /outbound-orders/{id}/dispatch}). & Tồn vật lý giảm chính xác, ghi sự kiện \texttt{DISPATCHED}, lô cạn chuyển \texttt{DEPLETED} và 3D Digital Twin giảm tỷ lệ lấp đầy ngay lập tức. \\
+  8 & \code{ctrl_tonkho} & Tạo lệnh điều chuyển nội kho và phiên kiểm kê \code{/cycle-counts} (có ghi nhận chênh lệch). & Chuyển sang chờ duyệt; tự bấm duyệt bị chặn \code{403 MAKER_CHECKER_VIOLATION} (\texttt{BR-15}); \code{mgr_kho} duyệt thành công. \\
+  9 & \code{qc_vien} $\rightarrow$ \code{mgr_kho} & \code{qc_vien} khởi tạo thu hồi lô khẩn cấp (\code{POST /traceability/recalls}); \code{mgr_kho} phê duyệt (\code{/approve}). & Bước 1 khóa ngay 100\% tồn khả dụng \& hủy \texttt{PickTask} mở; Bước 2 tạo cảnh báo \texttt{CRITICAL}, sinh đồ thị ảnh hưởng và tô đỏ thẫm \texttt{\#be123c} trên cảnh 3D. \\
+  10 & \code{auditor_xem} & Vào \code{/analytics} xuất báo cáo Excel (\texttt{.xlsx}) \& PDF (\texttt{.pdf}); mở \code{/audit-logs} đối chiếu lịch sử. & Tải thành công tệp Excel không lỗi công thức và PDF hiển thị đúng tiếng Việt UTF-8; nhật ký kiểm toán lưu đủ 10 thao tác trên với mã \texttt{request\_id}. \\
+\end{longtable}
+
+\paragraph{Minh chứng ảnh chụp màn hình ứng dụng thực tế (1440$\times$900 tại \texttt{http://localhost:3000}):}
+Các Hình~\ref{fig:screen-dashboard}--\ref{fig:screen-reports} ghi lại giao diện vận hành thực tế của hệ thống chạy trên 4 container Docker Compose (\texttt{healthy}) sau khi khởi tạo dữ liệu mẫu bằng đồng hồ động (\texttt{18.500} tồn vật lý, \texttt{14.450} khả dụng, \texttt{1.450} giữ chỗ, \texttt{2.600} cách ly; lô \texttt{LOT-202609-001} trạng thái \texttt{RELEASED}), đồng bộ thanh điều hướng 6 nhánh cấp 2 (\texttt{F1.1}--\texttt{F1.6}) khớp 1--1 với Sơ đồ Use Case và PCCN.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{images/screen_02_dashboard.jpg}{%
+    \includegraphics[width=0.94\textwidth]{images/screen_02_dashboard.jpg}%
+  }{\placeholder{Chưa tìm thấy images/screen_02_dashboard.jpg}}
+  \caption{Màn hình Tổng quan Điều hành Kho (\texttt{DashboardPage}) với KPI thời gian thực và thanh điều hướng 6 nhánh F1.1--F1.6}
+  \label{fig:screen-dashboard}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{images/screen_03_traceability.jpg}{%
+    \includegraphics[width=0.94\textwidth]{images/screen_03_traceability.jpg}%
+  }{\placeholder{Chưa tìm thấy images/screen_03_traceability.jpg}}
+  \caption{Màn hình Truy xuất Nguồn gốc Lô hàng hai chiều và Thu hồi 2 bước (\texttt{TraceabilityPage})}
+  \label{fig:screen-traceability}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{images/screen_04_digital_twin.jpg}{%
+    \includegraphics[width=0.94\textwidth]{images/screen_04_digital_twin.jpg}%
+  }{\placeholder{Chưa tìm thấy images/screen_04_digital_twin.jpg}}
+  \caption{Màn hình Bản sao số 3D Digital Twin (\texttt{DigitalTwinPage}) kết xuất WebGL \texttt{InstancedMesh} cùng 3 chế độ Heatmap và trạng thái WebSocket sống}
+  \label{fig:screen-digital-twin}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{images/screen_05_reports.jpg}{%
+    \includegraphics[width=0.94\textwidth]{images/screen_05_reports.jpg}%
+  }{\placeholder{Chưa tìm thấy images/screen_05_reports.jpg}}
+  \caption{Màn hình Trung tâm 6 Báo cáo Thống kê Excel/PDF (\texttt{AnalyticsPage}) kèm trạng thái đối soát bảo toàn sổ cái BR-22}
+  \label{fig:screen-reports}
+\end{figure}

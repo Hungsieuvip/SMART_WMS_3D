@@ -1,0 +1,158 @@
+@startuml 05_class_master_topology
+' SmartWMS 3D — Sơ đồ Lớp Cụm 2: Danh mục Sản phẩm, NCC & Cấu trúc Kho 4 cấp 3D
+' Đối chiếu: backend/app/infrastructure/db/models/master_topology.py (8 bảng)
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "DejaVu Sans"
+
+class Supplier {
+  +id: UUID <<PK>>
+  +code: str <<UQ>>
+  +name: str
+  +tax_code: str?
+  +contact_name: str?
+  +phone: str?
+  +email: str?
+  +address: str?
+  +rating: Decimal [0..5]
+  +is_active: bool
+}
+
+class ProductCategory {
+  +id: UUID <<PK>>
+  +code: str <<UQ>>
+  +name: str
+  +parent_id: UUID? <<FK>>
+  +requires_qc: bool
+  +requires_expiry: bool
+  +storage_requirement: str
+}
+
+class Product {
+  +id: UUID <<PK>>
+  +sku: str <<UQ>>
+  +barcode: str? <<UQ>>
+  +name: str
+  +category_id: UUID <<FK>>
+  +default_supplier_id: UUID? <<FK>>
+  +uom: str
+  +unit_weight_kg: Decimal
+  +unit_volume_m3: Decimal
+  +storage_type: str
+  +lead_time_days: int
+  +safety_stock: Decimal
+  +min_stock_level: Decimal
+  +reorder_point: Decimal
+  +abc_class: str
+  +xyz_class: str
+  +standard_cost: Decimal
+  +shelf_life_days: int?
+  +tracking_strategy: str
+  +is_active: bool
+}
+
+class Warehouse {
+  +id: UUID <<PK>>
+  +code: str <<UQ>>
+  +name: str
+  +address: str?
+  +total_area_m2: Decimal
+  +floor_width_m: Decimal
+  +floor_depth_m: Decimal
+  +ceiling_height_m: Decimal
+  +inbound_dock_x: Decimal
+  +inbound_dock_z: Decimal
+  +outbound_dock_x: Decimal
+  +outbound_dock_z: Decimal
+  +is_active: bool
+  +scene_sequence: int
+}
+
+class WarehouseZone {
+  +id: UUID <<PK>>
+  +warehouse_id: UUID <<FK>>
+  +code: str
+  +name: str
+  +zone_type: str
+  +temp_min_c: Decimal?
+  +temp_max_c: Decimal?
+  +pos_x: Decimal
+  +pos_z: Decimal
+  +width_m: Decimal
+  +depth_m: Decimal
+  +color_hex: str
+  +is_active: bool
+}
+
+class WarehouseRack {
+  +id: UUID <<PK>>
+  +zone_id: UUID <<FK>>
+  +code: str
+  +aisle_code: str
+  +pos_x: Decimal
+  +pos_y: Decimal
+  +pos_z: Decimal
+  +rotation_y_deg: Decimal
+  +width_m: Decimal
+  +depth_m: Decimal
+  +height_m: Decimal
+  +max_load_kg: Decimal
+  +is_active: bool
+}
+
+class WarehouseLevel {
+  +id: UUID <<PK>>
+  +rack_id: UUID <<FK>>
+  +level_number: int
+  +code: str
+  +elevation_y_m: Decimal
+  +level_height_m: Decimal
+  +max_load_kg: Decimal
+  +is_ergonomic_zone: bool
+}
+
+class WarehouseBin {
+  +id: UUID <<PK>>
+  +level_id: UUID <<FK>>
+  +warehouse_id: UUID <<FK, Denorm>>
+  +code: str <<UQ>>
+  +location_qr_token: str <<UQ>>
+  +barcode: str? <<UQ>>
+  +bin_type: str
+  +status: str
+  +pos_x: Decimal
+  +pos_y: Decimal
+  +pos_z: Decimal
+  +width_m: Decimal
+  +height_m: Decimal
+  +depth_m: Decimal
+  +max_weight_kg: Decimal
+  +max_volume_m3: Decimal
+  +allow_mixed_batches: bool
+}
+
+' Quan hệ Danh mục
+ProductCategory "0..1" o-- "0..*" ProductCategory : parent / children (RESTRICT)
+ProductCategory "1" -- "0..*" Product : category (RESTRICT)
+Supplier "0..1" -- "0..*" Product : default_supplier (SET NULL)
+
+' Quan hệ Phân cấp Không gian Kho 4 cấp (Hợp thành logic + ON DELETE RESTRICT)
+Warehouse "1" *-- "0..*" WarehouseZone : zones (RESTRICT + trigger no_cross_wh)
+WarehouseZone "1" *-- "0..*" WarehouseRack : racks (RESTRICT + trigger no_cross_wh)
+WarehouseRack "1" *-- "0..*" WarehouseLevel : levels (RESTRICT + trigger no_cross_wh)
+WarehouseLevel "1" *-- "0..*" WarehouseBin : bins (RESTRICT)
+
+' Phi chuẩn hóa có kiểm soát
+Warehouse "1" -- "0..*" WarehouseBin : warehouse_id\n(trg_warehouse_bins_wh_consistency)
+
+note bottom of WarehouseBin
+  BR-05 kiểm tra tải trọng 3 cấp:
+  Bin (max_weight_kg, max_volume_m3)
+  -> Level (max_load_kg)
+  -> Rack (max_load_kg)
+  với thứ tự khóa FOR UPDATE:
+  Rack -> Level -> Bin
+end note
+
+@enduml

@@ -1,0 +1,88 @@
+\chapter{Đóng gói và phối hợp nhóm}
+
+\section{Đóng gói và kiểm tra ứng dụng}
+\label{sec:packaging}
+
+\subsection{Kiến trúc đóng gói Docker Compose 6 dịch vụ và Multi-stage Build}
+
+SmartWMS 3D được đóng gói hoàn chỉnh bằng Docker và Docker Compose~\cite{docker} theo nguyên tắc không phụ thuộc Redis/Celery, không chạy quyền \texttt{root} ở Backend và tách biệt tuyệt đối bước nâng cấp lược đồ CSDL khỏi bước khởi chạy API worker. Tệp \code{docker-compose.yml} định nghĩa 6 dịch vụ kết nối qua mạng nội bộ \texttt{wms\_net} (Bảng~\ref{tab:docker-services}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cấu trúc 6 dịch vụ trong \texttt{docker-compose.yml} của SmartWMS 3D}
+  \label{tab:docker-services}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Dịch vụ} & \textbf{Image / Build} & \textbf{Cổng / Profile} & \textbf{Vai trò và tham số kỹ thuật thực tế} \\
+    \midrule
+    \code{postgres} & \code{postgres:16-alpine} & \code{5433:5432} & CSDL chính với \code{timezone=UTC}, \code{max_connections=100}, \code{shared_buffers=256MB}, \code{lock_timeout=5000}, \code{idle_in_transaction_session_timeout=30000}; healthcheck \code{pg_isready}. \\
+    \code{db-init} & \code{./backend/Dockerfile} & profile \code{init} & Tác vụ chạy một lần: \code{python -m scripts.migrate_controlled --seed} tạo schema + nạp 5.675 dòng dữ liệu mẫu. \\
+    \code{db-migrate} & \code{./backend/Dockerfile} & profile \code{ops} & Tác vụ chạy một lần: \code{python -m scripts.migrate_controlled} nâng cấp schema production không nạp lại dữ liệu mẫu. \\
+    \code{backend} & \code{./backend/Dockerfile} & \code{8000:8000} & FastAPI + Uvicorn 2 worker (\code{UVICORN_WORKERS=2}), \code{AUTO_MIGRATE=false}, \code{stop_grace_period=30s}; healthcheck \code{GET /api/v1/health}. \\
+    \code{wms_worker} & \code{./backend/Dockerfile} & nội bộ & Tiến trình nền \code{python -m app.worker} tái sử dụng image backend, chu kỳ \code{WORKER_INTERVAL_SECONDS=900}s chạy Auto-Expiry, ELT, DQ, SLA; healthcheck giám sát tiến trình qua \code{/proc}. \\
+    \code{frontend} & \code{./frontend/Dockerfile} & \code{3000:80} & SPA React build bởi Vite 6 phục vụ qua Nginx 1.27; reverse proxy \code{/api/} và \code{/ws/} tới \code{backend:8000}; healthcheck \code{/nginx-health}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Các kỹ thuật gia cố đóng gói (\textit{hardening}) thực tế trong kho mã nguồn gồm:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Multi-stage Dockerfile tối giản và không chạy root:} \code{backend/Dockerfile} biên dịch môi trường ảo \code{/opt/venv} ở tầng \texttt{builder} (\code{python:3.12-slim}) rồi sao chép sang tầng \texttt{runtime} có cài sẵn gói phông \code{fonts-dejavu-core} (bảo đảm xuất PDF tiếng Việt UTF-8 không lỗi dấu) và chuyển sang tài khoản không đặc quyền \code{wmsuser} (UID/GID \texttt{10001}). Trước khi chạy Uvicorn, \code{backend/entrypoint.sh} thực thi \code{python -m scripts.check_db_ready} kiểm tra PostgreSQL sẵn sàng và đã đạt đúng phiên bản Alembic \texttt{head}. Ở phía giao diện, \code{frontend/Dockerfile} xây dựng gói tĩnh bằng \code{node:22-alpine} rồi đóng gói trên \code{nginx:1.27-alpine} kèm \code{frontend/nginx.conf} bật nén \texttt{gzip}, bộ nhớ đệm 1 năm cho \code{/assets/}, cấm đệm \code{/index.html}, hỗ trợ nâng cấp kết nối WebSocket (\code{proxy_read_timeout 3600s}) và gắn đủ 4 header bảo mật (\texttt{X-Content-Type-Options}, \texttt{X-Frame-Options: DENY}, \texttt{Referrer-Policy}, \texttt{Permissions-Policy}).
+  \item \textbf{Di trú CSDL có kiểm soát với PostgreSQL Advisory Lock:} Tệp \code{backend/scripts/migrate_controlled.py} sử dụng khóa phiên PostgreSQL \code{pg_advisory_lock(84290123)} (\code{MIGRATION_LOCK_KEY = 84290123}) để ngăn hai tiến trình nâng cấp lược đồ Alembic~\cite{alembic} tranh chấp cùng lúc, đối chiếu \texttt{alembic\_version} trước khi chạy \code{alembic upgrade head} và bảo đảm giải phóng khóa trong khối \texttt{finally}.
+  \item \textbf{Tự động hóa thao tác bằng \code{Makefile} (13 target):} Hỗ trợ trọn vòng đời phát triển và vận hành gồm \code{migrate}, \code{seed}, \code{init-db}, \code{reset-db}, \code{test-db}, \code{lint-backend}, \code{docker-build}, \code{docker-init}, \code{docker-migrate}, \code{docker-up}, \code{docker-down}, \code{docker-logs} và \code{backup-db}.
+  \item \textbf{Sao lưu, phục hồi và kiểm chứng toàn vẹn SHA-256:} Ba kịch bản trong thư mục \code{scripts/} gồm \code{backup_db.sh} (chạy \code{pg_dump --format=custom}, xác minh cấu trúc bằng \code{pg_restore --list} và sinh tệp băm \code{.sha256}), \code{restore_db.sh} (đối chiếu \code{sha256sum -c} trước khi khôi phục bằng \code{pg_restore --clean --if-exists}), và \code{verify_backup_restore.sh} (tự động sao lưu, khôi phục vào CSDL tạm \code{wms_backup_verify_<timestamp>}, đối chiếu chính xác số bảng, \code{alembic_version}, \code{SUM(qty_on_hand)} và số lượng bản ghi sổ cái rồi dọn sạch bằng \texttt{trap EXIT}).
+  \item \textbf{Tích hợp liên tục (GitHub Actions CI -- \code{.github/workflows/ci.yml}):} Tự động kích hoạt trên \texttt{push}/\texttt{pull\_request} tới nhánh \code{main} và \code{develop} với 3 job: \code{backend} (cài \code{fonts-dejavu-core}, \code{ruff}, \code{mypy}, kiểm thử di trú đảo ngược \code{alembic upgrade head -> downgrade base -> upgrade head} và \code{pytest -v}), \code{frontend} (\code{npm ci}, \code{typecheck}, \code{vitest}, \code{vite build}) và \code{e2e} (phụ thuộc hai job trước, dựng Backend + Frontend sống và chạy Playwright Chromium).
+\end{itemize}
+
+\subsection{Môi trường chạy và kiểm tra triển khai Clean-Room}
+
+Bảng~\ref{tab:runtime-env} tổng hợp yêu cầu môi trường vận hành thực tế đã kiểm chứng từ cấu hình dự án cùng thông tin kiểm tra triển khai trên máy sạch cần bổ sung khi đóng gói nộp bài.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng thông số môi trường chạy và kiểm tra đóng gói ứng dụng}
+  \label{tab:runtime-env}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Thành phần} & \textbf{Phiên bản / Yêu cầu tối thiểu} & \textbf{Ghi chú thực tế trong dự án} \\
+    \midrule
+    Hệ điều hành phát triển & Linux (Ubuntu/Debian tương thích) & Hỗ trợ đầy đủ script Bash (\code{scripts/*.sh}), \code{make} và Docker. \\
+    Python Runtime & Python $\ge$ 3.11 (chuẩn 3.12) & Image sản xuất dùng \code{python:3.12-slim}; cài \code{fonts-dejavu-core}. \\
+    Node.js \& npm & Node.js 20 / 22 LTS & CI dùng Node 20; \code{frontend/Dockerfile} dùng \code{node:22-alpine}. \\
+    Cơ sở dữ liệu & PostgreSQL 16 & Image \code{postgres:16-alpine}; 65 bảng \code{public} + 11 bảng \code{analytics}. \\
+    Docker \& Compose & Docker Engine + Compose v2 & Chạy 6 dịch vụ với cấu hình biến môi trường từ \code{.env.example}. \\
+    Trình duyệt khuyến nghị & Chromium / Chrome / Edge hỗ trợ WebGL2 & Cần WebGL2 cho 3D Digital Twin (\code{InstancedBinsMesh}). \\
+    Máy kiểm thử đóng gói thực tế & Linux \code{6.18.52-1-cachyos-lts}, 16 vCPU, 15 GiB RAM & Đo ngày 19/12/2026: build+up \code{backend}+\code{wms_worker} mất \textbf{1m40,8s}; build+up \code{frontend} mất \textbf{55,2s}; nâng cấp 5 migration \code{db-migrate} mất \textbf{19s}; khởi động lại cả 4 container (\code{wms_postgres}, \code{wms_backend}, \code{wms_worker}, \code{wms_frontend}) đạt \texttt{Up (healthy)} trong \textbf{$\approx$15s} ($\le 3$ phút); \code{GET /api/v1/health} trả \texttt{200 OK}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Quản lý mã nguồn và phối hợp nhóm}
+\label{sec:git-teamwork}
+
+\subsection{Thành viên nhóm và hiện trạng dữ liệu Git tại thư mục làm việc}
+
+Đề tài được thực hiện bởi nhóm gồm \textbf{02 sinh viên} thuộc Khoa Toán -- Tin, Đại học Bách khoa Hà Nội:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Thành viên 1:} Phan Mạnh Hùng -- MSSV: \texttt{202418908}.
+  \item \textbf{Thành viên 2:} Phan Tiến Hưng -- MSSV: \texttt{202418912}.
+\end{itemize}
+
+\paragraph{Lưu ý trung thực về dữ liệu Git trong workspace hiện tại:}
+Tại thời điểm biên soạn báo cáo, thư mục làm việc cục bộ \textbf{không chứa thư mục siêu dữ liệu \code{.git/}} nên hệ thống kiểm kê tự động không thể đọc trực tiếp danh sách nhánh, nhật ký commit hay thống kê đóng góp từng thành viên. Tuân thủ nguyên tắc không bịa đặt số liệu, các bảng số liệu lịch sử Git dưới đây được đánh dấu rõ để nhóm trích xuất từ kho Git gốc trước khi nộp bản cuối:
+\begin{itemize}[leftmargin=1.6em]
+  \item \placeholder{Kết quả thực tế của lệnh git branch -a và sơ đồ nhánh từ kho Git gốc của nhóm.}
+  \item \placeholder{Kết quả thực tế của lệnh git shortlog -sn --all và thống kê số commit, số dòng thêm/xóa của Phan Mạnh Hùng (202418908) và Phan Tiến Hưng (202418912).}
+  \item \placeholder{Trích dẫn lịch sử commit đại diện từ git log --oneline --no-merges (chi tiết đặt tại Phụ lục C).}
+\end{itemize}
+
+\subsection{Quy ước quản lý mã nguồn và phối hợp phát triển}
+
+Dựa trên cấu hình tích hợp liên tục thực tế tại \code{.github/workflows/ci.yml}, nhóm tổ chức quy trình phối hợp theo mô hình nhánh tích hợp kiểm soát tự động:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Cấu trúc nhánh:} Hai nhánh dài hạn được CI bảo vệ là \code{main} (bản ổn định sẵn sàng trình diễn/đóng gói) và \code{develop} (nhánh tích hợp tính năng); các thay đổi được tách sang nhánh ngắn hạn theo quy ước \code{feature/<module>} hoặc \code{fix/<issue>} trước khi mở Pull Request.
+  \item \textbf{Cổng kiểm soát chất lượng trước khi hợp nhất (Merge Gate):} Mọi Pull Request vào \code{main} hoặc \code{develop} phải vượt qua đồng thời cả ba job CI: \code{backend} (không lỗi \texttt{ruff}/\texttt{mypy}, di trú Alembic đảo ngược thành công và 100\% \texttt{pytest} đạt), \code{frontend} (không lỗi \texttt{tsc}, 100\% \texttt{vitest} đạt và build Vite sạch) và \code{e2e} (Playwright Chromium).
+  \item \textbf{Phân công trách nhiệm theo ranh giới phân hệ (Nhóm 22 -- Mã lớp \texttt{174374}):} Khớp với Bảng~\ref{tab:team-allocation} và Bảng~\ref{tab:uc-mapping}, \textbf{Phan Mạnh Hùng (202418908, Nhóm trưởng, $\approx 70\%$)} đảm nhiệm kiến trúc 4 tầng, lược đồ 76 bảng/6 migrations/34 triggers, xác thực RBAC/Phạm vi kho, toàn bộ lõi vận hành ACID (Nhập--QC--Putaway--Xuất FEFO--Điều chuyển--Truy xuất--Thu hồi--Kiểm kê), Bản sao số 3D Digital Twin WebGL, 6 thuật toán tối ưu, GoF Strategy/Registry, đóng gói Docker và 105 ca Pytest Backend; \textbf{Phan Tiến Hưng (202418912, Thành viên, $\approx 30\%$)} phụ trách phân hệ Danh mục Sản phẩm \& Nhà cung cấp (\texttt{UC-02}, \texttt{UC-03}), Dashboard Điều hành, 6 Báo cáo Excel/PDF và Trung tâm Cảnh báo (\texttt{UC-21}--\texttt{UC-23}), kiểm thử giao diện Vitest/Playwright và biên tập tài liệu báo cáo. Hai phần giao tiếp chặt chẽ qua hợp đồng Pydantic DTO (\code{backend/app/api/v1/schemas/}), Registry chiến lược (\code{DEFAULT_EXPORT_REGISTRY}) và các endpoint REST/WebSocket chuẩn hóa JSON Envelope.
+\end{enumerate}

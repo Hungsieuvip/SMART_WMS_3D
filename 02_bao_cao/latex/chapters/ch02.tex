@@ -1,0 +1,203 @@
+\chapter{Phân tích yêu cầu}
+
+\section{Tác nhân và quyền thao tác}
+
+\subsection{Bảy vai trò RBAC và phân bổ 86 mã quyền}
+
+Hệ thống SmartWMS 3D triển khai mô hình phân quyền dựa trên vai trò (\textit{Role-Based Access Control -- RBAC}) theo nguyên tắc Zero-Trust tại Backend (quy tắc \texttt{BR-20}). Mọi quyền thao tác được định nghĩa dưới dạng cặp \texttt{<miền>:<hành\_động>} trong bảng \texttt{permissions}, phân nhóm theo 18 phân hệ (\texttt{MOD-01} đến \texttt{MOD-18}) và ánh xạ vào \textbf{7 vai trò hệ thống chuẩn} trong \nolinkurl{backend/scripts/seed_data.py} (\texttt{PERMISSIONS\_DEF}, dòng 122--209; \texttt{ROLE\_PERM\_MAP}, dòng 211--291). Tổng cộng hệ thống có \textbf{86 mã quyền} (gồm \textbf{75 quyền Core} luôn hoạt động và \textbf{11 quyền Flagged} gồm 4 quyền \texttt{procurement:*}, 6 quyền \texttt{sales\_order:*}, 1 quyền \texttt{workflow:manage} theo \nolinkurl{backend/app/application/services/user_rbac_service.py}, dòng 496--504) cùng \textbf{277 bản ghi ánh xạ} trong bảng \texttt{role\_permissions}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh sách 7 tác nhân (vai trò RBAC), tài khoản seed và phân bổ 86 mã quyền thực tế}
+  \label{tab:rbac-roles}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c>{\ttfamily\raggedright\arraybackslash}p{3.1cm}>{\ttfamily}l>{\centering\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{STT} & \textbf{\textrm{Mã vai trò (\texttt{roles.code})}} & \textbf{\textrm{Tài khoản}} & \textbf{Số quyền} & \textbf{Phạm vi trách nhiệm chính trong mã nguồn} \\
+    \midrule
+    1 & SUPER\_ADMIN & admin\_sys & 86 / 86 & Toàn quyền hệ thống, quản trị người dùng/vai trò/phạm vi kho, đọc/ghi cấu hình nhạy cảm, quyền duyệt khẩn cấp Maker--Checker (\code{enforce_maker_checker}). \\
+    2 & WAREHOUSE\_MANAGER & mgr\_kho & 66 / 86 & Điều hành tổng thể kho: phê duyệt Nhập/Xuất/Điều chuyển/Điều chỉnh/Thu hồi lô/QC Override/PR--PO, chỉnh sửa bố cục 3D, chạy và áp dụng tối ưu hóa. \\
+    3 & INVENTORY\_CONTROLLER & ctrl\_tonkho & 40 / 86 & Kiểm soát tồn kho, tạo phiếu xuất/điều chuyển, lập yêu cầu điều chỉnh và kiểm kê định kỳ, duyệt điều chuyển, chạy mô phỏng tối ưu, xem/xuất báo cáo. \\
+    4 & RECEIVING\_STAFF & staff\_nhap & 23 / 86 & Tạo/tiếp nhận phiếu nhập tại Staging, tạo lô và sinh nhãn QR, thực thi Putaway vào vị trí lưu trữ, nhận hàng điều chuyển đến. \\
+    5 & PICKING\_DISPATCH\_STAFF & staff\_xuat & 19 / 86 & Thực thi tác vụ soạn hàng (\texttt{outbound:execute}), xuất kho (Dispatch), xuất/nhận điều chuyển, quan sát 3D Digital Twin và lộ trình lấy hàng. \\
+    6 & QC\_INSPECTOR & qc\_vien & 23 / 86 & Tạo và kết luận phiếu kiểm định chất lượng (\texttt{qc:inspect}), cách ly lô hỏng, khởi tạo thu hồi lô (\texttt{recall:initiate}), in nhãn QR, xuất báo cáo. \\
+    7 & VIEWER\_AUDITOR & auditor\_xem & 20 / 86 & Quyền chỉ đọc toàn hệ thống (\texttt{*:read}), tra cứu nhật ký kiểm toán (\texttt{audit:read}), đọc cấu hình không nhạy cảm và xuất báo cáo (\texttt{report:export}). \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.25em}
+  {\footnotesize\textit{Ghi chú:} Cả 7 tài khoản dữ liệu mẫu đều dùng chung mật khẩu kiểm thử \texttt{Password123!} được băm bằng Argon2id trong \nolinkurl{backend/scripts/seed_data.py}. Phân bổ 86 mã quyền trải dài 18 phân hệ: \texttt{MOD-01} Dashboard (1), \texttt{MOD-02} Sản phẩm (4), \texttt{MOD-03} Lô hàng (6), \texttt{MOD-04} Truy xuất \& Thu hồi (5), \texttt{MOD-05} Cấu trúc kho (4), \texttt{MOD-06} Tồn kho \& Quét (4), \texttt{MOD-07} Nhập kho (8), \texttt{MOD-08} Xuất kho (6), \texttt{MOD-09} Điều chuyển (7), \texttt{MOD-10} QC (6), \texttt{MOD-11} NCC \& Mua hàng (8), \texttt{MOD-12} Đơn bán hàng (6), \texttt{MOD-13} 3D Twin (2), \texttt{MOD-14} Tối ưu (3), \texttt{MOD-15} Báo cáo (2), \texttt{MOD-16} Cảnh báo (3), \texttt{MOD-17} Nhân sự \& Vai trò (5), \texttt{MOD-18} Audit, Settings \& Workflow (6).}
+\end{table}
+
+\subsection{Cơ chế kiểm soát quyền Zero-Trust và Phạm vi Kho (Warehouse Scope)}
+
+Mọi yêu cầu REST API và kết nối WebSocket đều phải vượt qua chuỗi xác thực và ủy quyền phía máy chủ tại \nolinkurl{backend/app/api/dependencies/auth.py}:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Xác thực phiên sống (\code{authenticate_raw_token}, dòng 121--158):} Giải mã Bearer JWT hoặc HttpOnly access cookie, tải đối tượng \code{User} kèm \code{user_roles}, \code{role_permissions} và \code{user_warehouses} trực tiếp từ PostgreSQL, đồng thời đối chiếu \code{is_active}, \code{token_version} và trạng thái thu hồi của phiên trong \code{user_sessions}. Nếu tài khoản bị khóa hoặc phiên đã bị thu hồi, hệ thống trả về \code{401 TOKEN_REVOKED} ngay lập tức.
+  \item \textbf{Kiểm tra quyền và cưỡng chế đổi mật khẩu (\code{require_permissions}, dòng 235--254):} Chặn toàn bộ thao tác nghiệp vụ với mã \code{403 PASSWORD_CHANGE_REQUIRED} nếu tài khoản có cờ \code{must_change_password = True}; sau đó kiểm tra tập quyền yêu cầu so với \code{current_user.permissions}, trả về \code{403 PERMISSION_DENIED} nếu thiếu bất kỳ mã quyền nào.
+  \item \textbf{Phạm vi dữ liệu theo kho (\texttt{Warehouse Scope}):} Thuộc tính \code{CurrentUser.has_global_warehouse_scope} (\code{auth.py}, dòng 65--67) trả về \texttt{True} nếu người dùng là \code{SUPER_ADMIN} \textit{hoặc} tập \code{warehouse_ids} gán trong bảng \code{user_warehouses} rỗng. Khi tài khoản không phải \code{SUPER_ADMIN} được gán một tập kho cụ thể, hai hàm \code{enforce_warehouse_scope()} (dòng 257--265) và \code{resolve_scoped_warehouse_ids()} (dòng 268--278) sẽ chặn mọi thao tác đọc/ghi vượt ra ngoài kho được gán với mã \code{403 SCOPE_FORBIDDEN}.
+\end{enumerate}
+
+\textbf{Lưu ý quan trọng về dữ liệu mẫu:} Kịch bản \code{backend/scripts/seed_data.py} hiện chèn \textbf{0 bản ghi} vào bảng \code{user_warehouses}. Do đó, ở trạng thái khởi tạo mặc định, cả 7 tài khoản demo đều có \code{has_global_warehouse_scope == True} (truy cập được cả hai kho mẫu \texttt{WH-HCM-01} và \texttt{WH-HN-02}) cho đến khi \code{SUPER_ADMIN} chủ động gán phạm vi kho qua endpoint \code{PUT /api/v1/users/{user_id}/warehouses} (\code{user_rbac_service.py}, dòng 284). Hành vi cưỡng chế phạm vi kho sau khi gán đã được kiểm chứng tự động bằng bộ test \code{test_auth_recovery_and_sessions.py} (Gate 2).
+
+\section{Ca sử dụng (UC-01 đến UC-28) và quy tắc nghiệp vụ}
+
+\subsection{Sơ đồ Use Case tổng thể}
+
+Ngoài 24 ca sử dụng chuẩn (\texttt{UC-01}--\texttt{UC-24}), mã nguồn thực tế còn cài đặt 4 nhóm ca sử dụng mở rộng gồm quét hiện trường \& kiểm kê định kỳ (\texttt{UC-25}), quản lý phiên đa thiết bị \& khôi phục mật khẩu (\texttt{UC-26}), mua hàng PR/PO (\texttt{UC-27}) và quy trình phê duyệt/SLA/BI Analytics (\texttt{UC-28}). Hình~\ref{fig:use-case-overview} trình bày sơ đồ Use Case chuẩn UML gồm 7 tác nhân RBAC (cùng tác nhân tổng quát ``Người dùng chung''), khung ranh giới hệ thống SmartWMS 3D và 14 oval ca sử dụng bao phủ đủ 28 UC trên 6 nhánh \texttt{F1.1}--\texttt{F1.6}, trong đó các oval nền trắng viền liền thuộc phạm vi \textbf{Lean Core WMS} mặc định, còn oval nền xám nhạt viền nét đứt là điểm mở rộng được khóa mặc định bằng 7 Feature Flags.
+
+\includeDiagram{01_use_case_overview}{Sơ đồ Use Case tổng thể hệ thống SmartWMS 3D (7 tác nhân RBAC $\times$ 6 nhánh F1.1--F1.6)}{fig:use-case-overview}
+\FloatBarrier
+
+\subsection{Bảng ánh xạ Ca sử dụng -- Thành viên -- Phương thức xử lý trong mã nguồn}
+
+Bảng~\ref{tab:uc-mapping} ánh xạ chi tiết từng ca sử dụng từ \texttt{UC-01} đến \texttt{UC-28} tới tác nhân, chế độ cờ tính năng, thành viên phụ trách và chính xác endpoint cùng hàm service xử lý thực tế trong kho mã nguồn. Các viết tắt tác nhân gồm: \texttt{SA} (\texttt{SUPER\_ADMIN}), \texttt{WM} (\texttt{WAREHOUSE\_MANAGER}), \texttt{IC} (\texttt{INVENTORY\_CONTROLLER}), \texttt{RS} (\texttt{RECEIVING\_STAFF}), \texttt{PS} (\texttt{PICKING\_DISPATCH\_STAFF}), \texttt{QC} (\texttt{QC\_INSPECTOR}), \texttt{VA} (\texttt{VIEWER\_AUDITOR}).
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}c>{\raggedright\arraybackslash}p{2.7cm}>{\centering\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{1.5cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{5.9cm}@{}}
+  \caption{Bảng ánh xạ 28 Ca sử dụng (UC-01 đến UC-28) với tác nhân, thành viên và hàm xử lý thực tế}
+  \label{tab:uc-mapping} \\
+  \toprule
+  \textbf{Mã} & \textbf{Tên Ca sử dụng} & \textbf{Nhánh / Chế độ} & \textbf{Tác nhân} & \textbf{Thành viên} & \textbf{Router Endpoint \& Hàm xử lý trong code} \\
+  \midrule
+  \endfirsthead
+  \multicolumn{6}{c}{\tablename\ \thetable\ -- \textit{Tiếp theo từ trang trước}} \\
+  \toprule
+  \textbf{Mã} & \textbf{Tên Ca sử dụng} & \textbf{Nhánh / Chế độ} & \textbf{Tác nhân} & \textbf{Thành viên} & \textbf{Router Endpoint \& Hàm xử lý trong code} \\
+  \midrule
+  \endhead
+  \midrule
+  \multicolumn{6}{r}{\textit{Xem tiếp trang sau...}} \\
+  \endfoot
+  \bottomrule
+  \endlastfoot
+
+  UC-01 & Đăng nhập, Refresh Rotation \& RBAC & F1.1 (Core) & 7 vai trò & P.M. Hùng & \code{auth.py}: \code{POST /auth/login}, \code{/refresh}, \code{/logout}, \code{GET /auth/me}; \code{auth_service.py}: \code{login_user(L159)}, \code{refresh_session(L275)}, \code{logout_user(L402)} \\
+  UC-02 & Quản lý Danh mục \& Sản phẩm & F1.2 (Core) & WM, IC, SA & P.T. Hưng & \code{products.py}: \code{/categories*}, \code{/products*}, \code{/products/recalculate-abc}; \code{master_service.py}: \code{list_categories(L48)}..\code{deactivate_product(L320)} \\
+  UC-03 & Quản lý Nhà cung cấp & F1.2 (Core) & WM, SA & P.T. Hưng & \code{suppliers.py}: \code{GET/POST /suppliers}, \code{GET/PATCH/DELETE /suppliers/{id}}; \code{master_service.py}: \code{list_suppliers(L494)}..\code{deactivate_supplier(L611)} \\
+  UC-04 & Cấu hình Kho 4 cấp \& Tọa độ 3D & F1.2 (Core) & WM, SA & P.M. Hùng & \code{warehouses.py}: \code{/warehouses*}, \code{/zones*}, \code{/racks*}, \code{/levels*}, \code{/bins*}, \code{PATCH /digital-twin/.../layout}; \code{warehouse_service.py}: \code{create_warehouse(L91)}..\code{update_warehouse_layout(L559)} \\
+  UC-05 & Tạo, Sửa, Duyệt \& Hủy Phiếu Nhập & F1.4 (Core) & RS, WM, IC & P.M. Hùng & \code{operations.py}: \code{/inbound-orders*}, \code{/confirm}, \code{/cancel}; \code{operations_service.py}: \code{create_inbound_order(L60)}, \code{update_inbound_order(L1779)}, \code{confirm_inbound_order(L101)}, \code{cancel_inbound_order(L1840)} \\
+  UC-06 & Tiếp nhận hàng, Tạo Lô \& Sinh QR & F1.4 (Core) & RS & P.M. Hùng & \code{operations.py}: \code{POST /inbound-orders/{id}/receive}; \code{batch_inventory.py}: \code{GET /batches/{id}/qr}; \code{scan.py}: \code{GET /batches/{id}/label.pdf}; \code{operations_service.py:receive_inbound_order(L127)}, \code{qr_tokens.py:generate_batch_qr_token(L11)} \\
+  UC-07 & Kiểm định QC, Đạt một phần \& Override & F1.4 (Core) & QC, WM, SA & P.M. Hùng & \code{operations.py}: \code{POST /qc-inspections}, \code{/{id}/override}; \code{operations_service.py}: \code{create_qc_inspection(L475)}, \code{override_qc_inspection(L641)} \\
+  UC-08 & Xếp kệ (Split Putaway) \& Kiểm tải 3 cấp & F1.4 (Core) & RS & P.M. Hùng & \code{operations.py}: \code{POST /inbound-orders/{id}/putaway}; \code{operations_service.py:putaway_inbound_order(L334)}, \code{batch_inventory_service.py:validate_bin_putaway(L116)} \\
+  UC-09 & Đơn Bán hàng (\textit{Flagged}) & F1.4 (Flag) & WM, IC & P.M. Hùng & \code{operations.sales_orders_router}: \code{/sales-orders*}, \code{/create-outbound}; \code{operations_service.py}: \code{create_sales_order(L789)}..\code{create_outbound_from_sales_order(L1956)} \\
+  UC-10 & Tạo Phiếu Xuất, Duyệt \& Cấp phát FEFO/FIFO & F1.4 (Core) & IC, WM & P.M. Hùng & \code{operations.py}: \code{/outbound-orders*}, \code{/approve}, \code{/allocate}, \code{/cancel}; \code{operations_service.py}: \code{create_outbound_order(L837)}, \code{approve_outbound_order(L881)}, \code{allocate_outbound_order(L907)}, \code{cancel_outbound_order(L1294)} \\
+  UC-11 & Thực thi Pick Tasks \& Xuất kho (Dispatch) & F1.4 (Core) & PS & P.M. Hùng & \code{operations.py}: \code{POST /outbound-orders/{oid}/pick-tasks/{tid}/start}, \code{/complete}, \code{/dispatch}; \code{operations_service.py}: \code{start_pick_task(L1050)}, \code{complete_pick_task(L1101)}, \code{dispatch_outbound_order(L1209)} \\
+  UC-12 & Điều chuyển kho 2 pha (Nội/Liên kho) & F1.4 (Core) & IC, WM, PS, RS & P.M. Hùng & \code{operations.py}: \code{/stock-transfers*}, \code{/approve}, \code{/dispatch}, \code{/complete}, \code{/cancel}; \code{operations_service.py}: \code{create_stock_transfer(L1368)}..\code{complete_stock_transfer(L1579)} \\
+  UC-13 & Quét QR \& Truy xuất Phả hệ Lô 2 chiều & F1.3 (Core) & 7 vai trò & P.M. Hùng & \code{batch_inventory.py}: \code{GET /traceability/batches/{batch_code}}, \code{/traceability/qr/{qr_token}}; \code{batch_inventory_service.py:get_batch_traceability(L497)} \\
+  UC-14 & Thu hồi Lô 2 bước (Hold, Duyệt, Đóng) & F1.3 (Core) & QC, WM, SA & P.M. Hùng & \code{batch_inventory.py}: \code{POST /traceability/recalls}, \code{/{id}/approve}, \code{/{id}/close}; \code{batch_inventory_service.py}: \code{initiate_batch_recall(L725)}, \code{approve_batch_recall(L852)}, \code{close_batch_recall(L1039)} \\
+  UC-15 & Sổ cái Tồn kho \& Điều chỉnh Maker--Checker & F1.3 (Core) & IC, WM, SA & P.M. Hùng & \code{batch_inventory.py}: \code{GET /inventory/stocks}, \code{/summary}, \code{POST /inventory/adjustments*}; \code{batch_inventory_service.py}: \code{list_inventory_stocks(L1066)}..\code{reject_inventory_adjustment(L1330)} \\
+  UC-16 & Quan sát \& Tương tác 3D Digital Twin & F1.5 (Core+Flag) & 7 vai trò & P.M. Hùng & \code{warehouses.py}: \code{/digital-twin/warehouses/{id}/scene}, \code{/utilization}, \code{/picking-path/{oo_id}}, \code{/playback}(Flag), \code{/simulate}(Flag), \code{WS /ws/warehouse/{id}}; \code{warehouse_service.py:get_digital_twin_scene(L346)}..\code{simulate_digital_twin_what_if(L1080)} \\
+  UC-17 & Tối ưu Slotting \& Áp dụng thành Transfer & F1.5 (Core) & IC, WM & P.M. Hùng & \code{intelligence.py}: \code{POST /optimization/run} (\code{SLOTTING}), \code{/optimization/runs/{id}/apply}; \code{optimization_service.py}: \code{run_optimization(L309)}, \code{apply_optimization_run(L659)}; \code{optimization_solvers.py:optimize_slotting(L222)} \\
+  UC-18 & Tối ưu Lộ trình Soạn hàng FEFO 2-Opt & F1.5 (Flag/3D Core) & WM, IC, PS & P.M. Hùng & \code{intelligence.py}: \code{POST /optimization/run} (\code{FEFO_ROUTING}); \code{warehouses.py}: \code{/picking-path/{oo_id}}; \code{optimization_solvers.py:optimize_picking_path(L315)}, \code{build_aisle_aware_picking_path(L844)} \\
+  UC-19 & Cân bằng Tải kệ \& Không gian (\textit{Flagged}) & F1.5 (Flag) & IC, WM & P.M. Hùng & \code{intelligence.py}: \code{POST /optimization/run} (\code{SPACE_REBALANCE}); \code{optimization_service.py:run_optimization(L309, nhánh L488)}, \code{optimization_solvers.py:rebalance_rack_loads(L624)} \\
+  UC-20 & Dự báo Rủi ro \& Advisory (\textit{Flagged}) & F1.5 (Flag) & IC, WM & P.M. Hùng & \code{intelligence.py}: \code{POST /optimization/run} (\code{ANOMALY_RISK}), \code{/recommend-allocation}, \code{/forecast-replenishment}, \code{/recall-analysis/{code}}; \code{optimization_service.py:L62--217} \\
+  UC-21 & Xem Dashboard Điều hành \& KPIs & F1.6 (Core) & 7 vai trò & P.T. Hưng & \code{intelligence.py}: \code{GET /dashboard/overview}; xử lý trực tiếp tại \code{intelligence.py:dashboard_overview(L70)} \\
+  UC-22 & Tạo \& Xuất 6 Báo cáo (Excel/PDF UTF-8) & F1.6 (Core) & WM, IC, QC, VA & P.T. Hưng & \code{intelligence.py}: \code{GET /reports/{inventory-summary,inbound-outbound,qc-summary,batch-expiry,supplier-performance,recall-audit}}; \code{exporters.py}: \code{DEFAULT_EXPORT_REGISTRY}, \code{export_rows_to_xlsx(L80)}, \code{export_rows_to_pdf(L111)} \\
+  UC-23 & Quản lý \& Xử lý Cảnh báo Realtime & F1.6 (Core) & 7 vai trò & P.T. Hưng & \code{intelligence.py}: \code{GET /alerts}, \code{/alerts/unread-count}, \code{POST /alerts/{id}/{acknowledge,resolve,dismiss}}, \code{WS /ws/alerts}; \code{batch_inventory_service.py:upsert_active_alert(L67)}, \code{connection_manager.py:broadcast_alert(L253)} \\
+  UC-24 & Quản trị User, Role, Scope, Audit, Settings & F1.1 (Core) & SA, VA (Audit) & P.M. Hùng & \code{users_roles.py}: \code{/users*}, \code{/roles}, \code{/permissions}; \code{intelligence.py}: \code{/audit-logs*}, \code{/settings*}; \code{user_rbac_service.py:create_user(L120)}..\code{force_password_reset(L366)} \\
+  UC-25 & Quét xác thực Hiện trường \& Kiểm kê (M1) & F1.3 (Core) & IC, WM, RS, PS & P.M. Hùng & \code{scan.py}: \code{/scan/{resolve,verify,verifications}}; \code{cycle_counts.py}: \code{/cycle-counts/{plans,sessions}/*}; \code{scan_service.py:L50--480}, \code{cycle_count_service.py:L130--726} \\
+  UC-26 & Phiên Đa thiết bị \& Khôi phục MK (M4) & F1.1 (Core) & 7 vai trò & P.M. Hùng & \code{auth.py}: \code{/auth/{forgot-password,reset-password,change-password,logout-all,ws-ticket,sessions*}}; \code{auth_service.py:change_password(L553)}..\code{revoke_user_session(L890)} \\
+  UC-27 & Mua hàng PR/PO \& Scorecard (\textit{Flagged}) & F1.4 (Flag) & WM, IC & P.M. Hùng & \code{procurement.py}: \code{/replenishment*}, \code{/purchase-requisitions*}, \code{/purchase-orders*}, \code{/suppliers/{id}/scorecard}; \code{procurement_service.py:L172--1363} \\
+  UC-28 & Approval/SLA/Exceptions \& BI (\textit{Flagged}) & F1.6 (Flag) & WM, SA, IC, VA & P.M. Hùng & \code{workflows.py}: \code{/approval-rules*}, \code{/approvals*}, \code{/exceptions*}, \code{/sla*}, \code{/scheduled-reports*}; \code{bi_intelligence.py}: \code{/bi/*}, \code{/intelligence/*}, \code{/admin/jobs/*}; \code{workflow_service.py}, \code{bi_service.py}, \code{inventory_intelligence_service.py}, \code{analytics_etl_service.py} \\
+\end{longtable}
+\endgroup
+{\footnotesize\textit{Chú giải cột Thành viên:} \textbf{P.M. Hùng} = Phan Mạnh Hùng (MSSV: 202418908, phụ trách chính 23 UC lõi \& mở rộng, $\approx 70\%$); \textbf{P.T. Hưng} = Phan Tiến Hưng (MSSV: 202418912, phụ trách 5 UC Danh mục, Dashboard, Báo cáo \& Cảnh báo, $\approx 30\%$).}
+
+\subsection{Mô tả chi tiết các nhóm Ca sử dụng cốt lõi (Lean Core WMS)}
+
+Để bám sát phạm vi trọng tâm đã thống nhất, phần này mô tả đặc tả luồng chính, điều kiện tiền/hậu và ngoại lệ cho các ca sử dụng cốt lõi của chế độ \textbf{Lean Core WMS}, đồng thời tóm lược ngắn gọn 4 nhóm ca sử dụng Flagged:
+
+\paragraph{1. Chu trình Nhập kho -- Tạo Lô/QR -- Kiểm định QC -- Split Putaway (UC-05, UC-06, UC-07, UC-08)}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Tác nhân:} \texttt{RECEIVING\_STAFF} (tạo, tiếp nhận, xếp kệ), \texttt{WAREHOUSE\_MANAGER} (duyệt, hủy, QC Override), \texttt{QC\_INSPECTOR} (kiểm định QC).
+  \item \textbf{Luồng chính:}
+    \begin{enumerate}[leftmargin=1.4em]
+      \item Khởi tạo phiếu nhập ở trạng thái \texttt{DRAFT} (\texttt{create\_inbound\_order}) và xác nhận sang \texttt{CONFIRMED} (\texttt{confirm\_inbound\_order}).
+      \item Nhân viên nhập kho gọi \texttt{receive\_inbound\_order} tiếp nhận hàng vào ô \texttt{STAGING}/\texttt{QUARANTINE}. Hệ thống kiểm tra dung sai nhập dư theo tham số \texttt{inbound\_over\_tolerance\_pct} (\texttt{BR-12}), kiểm tra ngày sản xuất nhỏ hơn hạn sử dụng, xác thực quét hiện trường (nếu bật cấu hình M1), tạo bản ghi \texttt{Batch} kèm mã QR ký HMAC-SHA256 (\texttt{BR-17}), ghi nhận \texttt{InventoryStock} và bút toán bất biến \texttt{BatchEvent(event\_type="RECEIVED")}. Nếu danh mục sản phẩm có \texttt{requires\_qc = True}, lô khởi tạo ở trạng thái \texttt{PENDING\_QC} với 100\% tồn nằm trong \texttt{qty\_quarantined}; ngược lại lô sang ngay \texttt{RELEASED}. Sau khi ghi nhận, nếu chưa nhận đủ tất cả các dòng của phiếu thì phiếu nhập chuyển \texttt{RECEIVING}; khi đã nhận đủ, phiếu chuyển \texttt{QC\_PENDING} nếu còn dòng chờ QC, hoặc chuyển thẳng \texttt{PUTAWAY}.
+      \item Với lô chờ QC, \texttt{QC\_INSPECTOR} lập phiếu kiểm định (\texttt{create\_qc\_inspection}, \texttt{BR-08}) với điều kiện $\text{passed\_qty} + \text{failed\_qty} = \text{inspected\_qty}$: kết quả \texttt{PASS} giải phóng toàn bộ lô sang \texttt{RELEASED}; \texttt{CONDITIONAL\_PASS} giải phóng đúng \texttt{passed\_qty} và giữ \texttt{failed\_qty} cách ly; \texttt{FAIL} chuyển lô sang \texttt{QUARANTINED} và phát cảnh báo \texttt{QC\_FAIL} mức \texttt{HIGH} qua WebSocket. Trường hợp cần điều chỉnh quyết định QC, \texttt{WAREHOUSE\_MANAGER} dùng \texttt{override\_qc\_inspection} dưới ràng buộc Maker--Checker (\texttt{BR-15}).
+      \item Nhân viên nhập kho thực hiện xếp kệ phân tách (\texttt{putaway\_inbound\_order}) từ Staging Bin sang một hoặc nhiều Storage Bin đích. Hệ thống khóa theo thứ tự toàn cục \texttt{InboundOrder} $\rightarrow$ \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin} (sắp xếp theo \texttt{to\_bin\_id}) $\rightarrow$ \texttt{lock\_stocks\_canonical()}, kiểm tra tương thích nhiệt độ/loại lưu trữ (\texttt{BR-06}), chính sách đơn lô (\texttt{BR-07}) và tải trọng 3 cấp Bin--Level--Rack (\texttt{BR-05}). Khi tồn khả dụng tại Staging bằng 0, phiếu nhập chuyển \texttt{COMPLETED} và phát sự kiện \texttt{PUTAWAY\_COMPLETED} cập nhật mô hình 3D.
+    \end{enumerate}
+  \item \textbf{Ngoại lệ chính:} Vượt dung sai nhập dư $\rightarrow$ \texttt{422 OVER\_RECEIPT\_NOT\_ALLOWED}; lô chưa \texttt{RELEASED} $\rightarrow$ \texttt{409 BATCH\_RECALLED\_OR\_QUARANTINED}; sai loại khu vực $\rightarrow$ \texttt{409 STORAGE\_INCOMPATIBILITY}; vượt tải trọng 3 cấp $\rightarrow$ \texttt{409 BIN\_CAPACITY\_EXCEEDED}.
+\end{itemize}
+
+\paragraph{2. Chu trình Xuất kho FEFO/FIFO -- Pick Tasks -- Dispatch (UC-10, UC-11)}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Tác nhân:} \texttt{INVENTORY\_CONTROLLER} / \texttt{WAREHOUSE\_MANAGER} (tạo, duyệt, phân bổ), \texttt{PICKING\_DISPATCH\_STAFF} (soạn hàng và xuất kho).
+  \item \textbf{Luồng chính:} Phiếu xuất tạo ở \texttt{DRAFT}, được duyệt sang \texttt{APPROVED} qua \texttt{approve\_outbound\_order} (có kiểm tra Maker--Checker). Khi gọi \texttt{allocate\_outbound\_order}, hệ thống lọc nghiêm ngặt các lô \texttt{status = 'RELEASED'}, còn hạn ($\text{expiry\_date} > \text{today}$ hoặc \texttt{NULL}) và $q_{\text{available}} > 0$, sắp xếp theo \texttt{FEFO} (\texttt{expiry\_date ASC NULLS LAST, received\_at ASC, bin.code ASC}) hoặc \texttt{FIFO} (\texttt{received\_at ASC, bin.code ASC}), khóa toàn bộ các cặp \texttt{(bin\_id, batch\_id)} trong một lượt chuẩn duy nhất bằng \texttt{lock\_stocks\_canonical()}, tăng \texttt{qty\_reserved}, sinh các \texttt{PickTask} tuần tự và ghi \texttt{BatchEvent("RESERVED")}. Nhân viên soạn hàng gọi \texttt{start\_pick\_task} và \texttt{complete\_pick\_task}; nếu nhặt thiếu (\textit{Short-Pick}), phần chênh lệch \texttt{short\_diff} được giải phóng khỏi \texttt{qty\_reserved} ngay lập tức (\texttt{BR-13}). Khi không còn tác vụ \texttt{PENDING}/\texttt{IN\_PROGRESS}, \texttt{dispatch\_outbound\_order} trừ đồng thời \texttt{qty\_on\_hand} và \texttt{qty\_reserved}, tự động chuyển lô cạn tồn sang \texttt{DEPLETED} và phát \texttt{OUTBOUND\_DISPATCHED} lên 3D Digital Twin.
+  \item \textbf{Ngoại lệ chính:} Thiếu tồn hợp lệ $\rightarrow$ \texttt{409 INSUFFICIENT\_ELIGIBLE\_STOCK} (rollback nguyên tử); còn tác vụ chưa hoàn tất khi Dispatch $\rightarrow$ \texttt{409 PICK\_TASKS\_INCOMPLETE}.
+\end{itemize}
+
+\paragraph{3. Điều chuyển kho 2 pha nội kho và liên kho (UC-12)}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Tác nhân:} \texttt{INVENTORY\_CONTROLLER}, \texttt{WAREHOUSE\_MANAGER}, \texttt{PICKING\_DISPATCH\_STAFF}, \texttt{RECEIVING\_STAFF}.
+  \item \textbf{Luồng chính:} Lệnh \texttt{StockTransfer} (loại \texttt{INTRA\_WAREHOUSE}, \texttt{INTER\_WAREHOUSE} hoặc \texttt{REBALANCE}) trải qua các trạng thái \texttt{DRAFT} $\rightarrow$ \texttt{APPROVED} (giữ chỗ nguồn, kiểm Maker--Checker) $\rightarrow$ \texttt{IN\_TRANSIT} (\texttt{dispatch\_stock\_transfer}: trừ tồn tại \texttt{from\_bin}, ghi \texttt{TRANSFER\_OUT}) $\rightarrow$ \texttt{COMPLETED} (\texttt{complete\_stock\_transfer}: kiểm tra tải trọng 3 cấp và tương thích lưu trữ tại \texttt{to\_bin}, cộng tồn đích, ghi \texttt{TRANSFER\_IN}). Nếu số lượng thực nhận nhỏ hơn số lượng xuất ($\text{received\_qty} < \text{quantity}$), hệ thống bảo toàn kế toán bằng cách ghi nhận phần hao hụt theo \texttt{BR-14}.
+\end{itemize}
+
+\paragraph{4. Truy xuất Phả hệ 2 chiều, Thu hồi Lô 2 bước, Sổ cái \& Kiểm kê (UC-13, UC-14, UC-15, UC-25)}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Truy xuất 2 chiều (\texttt{UC-13}):} Tra cứu theo \texttt{batch\_code} hoặc quét \texttt{qr\_token} trả về chuỗi lịch sử \texttt{batch\_events} sắp xếp theo \texttt{sequence\_no}, nguồn gốc nhà cung cấp, phiếu nhập, kiểm định QC, các vị trí đang lưu giữ và các phiếu xuất/điều chuyển đích.
+  \item \textbf{Thu hồi lô 2 bước (\texttt{UC-14}, \texttt{BR-11}):} Bước 1 (\texttt{initiate\_batch\_recall}) tạo hồ sơ \texttt{OPEN}, hủy toàn bộ \texttt{PickTask} đang mở của lô, hoàn \texttt{qty\_reserved} và lập tức chuyển 100\% tồn khả dụng sang \texttt{qty\_quarantined} (ghi \texttt{RECALL\_HOLD}, phát WS \texttt{BATCH\_RECALL\_HOLD}). Bước 2 (\texttt{approve\_batch\_recall}) áp dụng Maker--Checker, chuyển \texttt{Batch.status = "RECALLED"} và \texttt{BatchRecall.status = "CONTAINED"}, quét dựng bảng ảnh hưởng \texttt{batch\_recall\_impacts} (\texttt{BIN\_STOCK}, \texttt{OUTBOUND\_ORDER}, \texttt{TRANSFER}), tạo cảnh báo \texttt{CRITICAL} và phát \texttt{BATCH\_RECALLED} để 3D Twin tô đỏ đậm các ô liên quan. Bước 3 (\texttt{close\_batch\_recall}) đóng hồ sơ sang \texttt{CLOSED}.
+  \item \textbf{Điều chỉnh tồn kho \& Kiểm kê định kỳ (\texttt{UC-15}, \texttt{UC-25}):} Yêu cầu điều chỉnh (\texttt{InventoryAdjustment}) bắt buộc đi qua phê duyệt Maker--Checker và kiểm tra sức chứa khi điều chỉnh dương; kiểm kê định kỳ (\texttt{CycleCountPlan}/\texttt{CycleCountSession}/\texttt{CycleCountLine}) hỗ trợ đếm mù (\texttt{blind\_count}), đóng băng ô (\texttt{freeze\_bins}), đếm lại (\texttt{RECOUNT\_REQUIRED}) khi vượt dung sai và tự động sinh chứng từ điều chỉnh khi duyệt phiên; mọi lượt quét Barcode/QR được lưu bất biến vào \texttt{scan\_verifications}.
+\end{itemize}
+
+\paragraph{5. Danh mục, Cấu trúc Kho 4 cấp 3D, 3D Digital Twin, Slotting, Báo cáo \& Quản trị (UC-01..04, UC-16..17, UC-21..24, UC-26)}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Danh mục \& Kho 4 cấp (\texttt{UC-02}--\texttt{UC-04}):} CRUD đầy đủ cho danh mục cây tự tham chiếu, sản phẩm (kèm tính lại phân lớp ABC), nhà cung cấp (bảo vệ xóa mềm \texttt{BR-24}) và cấu trúc 4 cấp kho (\texttt{Zone}--\texttt{Rack}--\texttt{Level}--\texttt{Bin}) với tọa độ 3D \texttt{(pos\_x, pos\_y, pos\_z)} cùng cập nhật bố cục 3D hàng loạt (\texttt{update\_warehouse\_layout}).
+  \item \textbf{3D Digital Twin \& Tối ưu Slotting (\texttt{UC-16}, \texttt{UC-17}):} Endpoint \texttt{/digital-twin/warehouses/\{id\}/scene} trả ảnh chụp toàn bộ kệ/ô/tồn kho/tần suất nhặt 30 ngày (\texttt{pick\_count\_30d}) kèm \texttt{scene\_sequence} để dựng bằng \texttt{InstancedBinsMesh}, trực quan hóa lộ trình nhặt hàng 3D (\texttt{/picking-path/\{oo\_id\}}) và cập nhật realtime qua WebSocket \texttt{/ws/warehouse/\{id\}}. Thuật toán \texttt{SLOTTING} chạy ở chế độ mô phỏng chỉ đọc (\texttt{BR-19}) và chỉ thay đổi tồn kho khi quản lý bấm áp dụng (\texttt{apply\_optimization\_run}) để sinh lệnh \texttt{StockTransfer}.
+  \item \textbf{Dashboard, 6 Báo cáo, Cảnh báo \& Quản trị (\texttt{UC-01}, \texttt{UC-21}--\texttt{UC-24}, \texttt{UC-26}):} Dashboard tổng hợp KPI theo kho; 6 báo cáo (\texttt{inventory-summary}, \texttt{inbound-outbound}, \texttt{qc-summary}, \texttt{batch-expiry}, \texttt{supplier-performance}, \texttt{recall-audit}) xuất JSON/Excel/PDF UTF-8; cảnh báo chống trùng lặp (\texttt{BR-18}) đẩy qua \texttt{/ws/alerts}; quản trị phiên đa thiết bị, \texttt{Remember Me}, quên/đặt lại mật khẩu một lần (SHA-256 token + lịch sử mật khẩu) và nhật ký kiểm toán bất biến.
+  \item \textbf{Tóm lược 4 nhóm ca sử dụng mở rộng (Flagged -- chi tiết tại Mục~\ref{sec:design-extension}):} Đơn bán hàng (\texttt{UC-09}), Mua hàng PR/PO \& đánh giá nhà cung cấp (\texttt{UC-27}), Tối ưu hóa nâng cao \& 3D Playback/What-If (\texttt{UC-18}--\texttt{UC-20}), Phê duyệt đa cấp/SLA/Ngoại lệ/Báo cáo định kỳ \& BI Analytics (\texttt{UC-28}).
+\end{itemize}
+
+\subsection{Bảng đối chiếu 24 Quy tắc Nghiệp vụ (BR-01 đến BR-24)}
+
+Bảng~\ref{tab:business-rules} đối chiếu toàn bộ 24 quy tắc nghiệp vụ cốt lõi từ mã nguồn thực tế, tách bạch rõ tầng kiểm tra ở ứng dụng Python và cơ chế bảo vệ ở PostgreSQL 16.
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}c>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}p{4.3cm}@{}}
+  \caption{Bảng đối chiếu 24 Quy tắc Nghiệp vụ (BR-01 đến BR-24) với mã nguồn và ràng buộc PostgreSQL}
+  \label{tab:business-rules} \\
+  \toprule
+  \textbf{Mã} & \textbf{Quy tắc nghiệp vụ} & \textbf{Thực thi tại mã nguồn ứng dụng} & \textbf{Bảo vệ tại PostgreSQL} \\
+  \midrule
+  \endfirsthead
+  \multicolumn{4}{c}{\tablename\ \thetable\ -- \textit{Tiếp theo từ trang trước}} \\
+  \toprule
+  \textbf{Mã} & \textbf{Quy tắc nghiệp vụ} & \textbf{Thực thi tại mã nguồn ứng dụng} & \textbf{Bảo vệ tại PostgreSQL} \\
+  \midrule
+  \endhead
+  \midrule
+  \multicolumn{4}{r}{\textit{Xem tiếp trang sau...}} \\
+  \endfoot
+  \bottomrule
+  \endlastfoot
+
+  BR-01 & Không âm tồn kho \& $q_{\text{res}}+q_{\text{quar}} \le q_{\text{on\_hand}}$ & \code{models/batch_inventory.py:InventoryStock(L207)} + \code{@property qty_available(L286)}; ném \code{InsufficientStockException} & 4 \code{CheckConstraint} trên \code{inventory_stocks} (\code{L213--219}) \\
+  BR-02 & Giao dịch ACID \& khóa chuẩn \code{(bin_id, batch_id)} chống Deadlock & \code{batch_inventory_service.py:lock_stocks_canonical(L222)} (\code{SELECT ... FOR UPDATE}); gọi tại 13 điểm trên 5 module service & \code{lock_timeout=5000ms}; \code{DBAPIError} \code{40P01}/\code{55P03} $\rightarrow$ HTTP \code{503} (\code{core/exceptions.py:L117--146}) \\
+  BR-03 & Sổ cái \code{batch_events} bất biến (Append-Only) & \code{models/batch_inventory.py:BatchEvent(L139)}; tầng service chỉ \code{session.add(BatchEvent(...))} & \code{trg_batch_events_immutable} \& \code{trg_batch_events_no_truncate} \\
+  BR-04 & Nhật ký \code{audit_logs} bất biến (Append-Only) & \code{audit_helper.py:append_audit_log(L14)}; \code{models/intelligence.py:AuditLog(L261)} & \code{trg_audit_logs_immutable} \& \code{trg_audit_logs_no_truncate} \\
+  BR-05 & Kiểm tra tải trọng 3 cấp (Bin/Level/Rack) & \code{batch_inventory_service.py:validate_bin_putaway(L116--219)} (khóa \code{Rack} $\rightarrow$ \code{Level} $\rightarrow$ \code{Bin}); ném \code{BinCapacityExceededException} & \code{CheckConstraint} tải trọng/thể tích trên \code{warehouse_bins}, \code{warehouse_levels}, \code{warehouse_racks} \\
+  BR-06 & Tương thích loại lưu trữ (\code{AMBIENT}/\code{COLD}/\code{FROZEN}/\code{HAZMAT}) & \code{batch_inventory_service.py:validate_bin_putaway(L116, nhánh L158--163)} kiểm \code{zone.zone_type == product.storage_type} & \code{CheckConstraint} enum trên \code{storage_type} và \code{zone_type} \\
+  BR-07 & Chính sách đơn lô trên Bin (\code{allow_mixed_batches=false}) & \code{validate_bin_putaway(L116, L166--178)} \& \code{approve_inventory_adjustment(L1218, L1247--1258)} ném \code{ConflictException(code="MIXED_BATCH_NOT_ALLOWED")} & Kiểm tra trong cùng giao dịch sau khi đã khóa \code{WarehouseBin FOR UPDATE} \\
+  BR-08 & Cổng kiểm định QC, \code{CONDITIONAL_PASS} \& QC Override & \code{operations_service.py:create_qc_inspection(L475)}, \code{override_qc_inspection(L641)} & \code{CheckConstraint} \code{passed_qty + failed_qty = inspected_qty} (khi khác \code{PENDING}) \\
+  BR-09 & Cấp phát nghiêm ngặt FEFO/FIFO chỉ lô \code{RELEASED} còn hạn & \code{operations_service.py:allocate_outbound_order(L907)}; \code{optimization_solvers.py:recommend_fifo_fefo_allocation(L41)} & Index một phần \code{ix_inv_stocks_available_partial} \& \code{ix_batches_fefo_released} \\
+  BR-10 & Tự động khóa lô hết hạn ($\text{expiry\_date} \le \text{today}$) & \code{batch_inventory_service.py:scan_and_block_expired_batches(L386)}; \code{analytics_etl_service.py:run_auto_expire_batches(L1615)}; \code{worker.py} & Chuyển \code{batches.status='EXPIRED'} và đẩy toàn bộ tồn khả dụng sang \code{qty_quarantined} \\
+  BR-11 & Quy trình Thu hồi lô 2 bước (Hold tức thời \& Impact Graph) & \code{batch_inventory_service.py:initiate_batch_recall(L725)}, \code{approve_batch_recall(L852)}, \code{close_batch_recall(L1039)} & Lưu \code{batch_recalls} + \code{batch_recall_impacts}; hủy \code{PickTask} mở và cách ly 100\% tồn \\
+  BR-12 & Giới hạn dung sai nhập dư (\code{inbound_over_tolerance_pct}) & \code{operations_service.py:receive_inbound_order(L127, nhánh L184)} ném \code{UnprocessableEntityException(422, "OVER_RECEIPT_NOT_ALLOWED")} & \code{CheckConstraint} \code{received_qty >= 0}; cấu hình đọc từ \code{system_settings} \\
+  BR-13 & State Guard đơn hàng, Short-Pick \& Đồng bộ Sales Order & \code{operations_service.py:complete_pick_task(L1101)}, \code{dispatch_outbound_order(L1209)}, \code{cancel_outbound_order(L1294)} & \code{CheckConstraint} trạng thái hợp lệ trên \code{inbound_orders}, \code{outbound_orders}, \code{sales_orders}, \code{pick_tasks} \\
+  BR-14 & Bảo toàn số lượng điều chuyển 2 pha \& hao hụt khi nhận & \code{operations_service.py:approve_stock_transfer(L1407)}, \code{dispatch_stock_transfer(L1460)}, \code{complete_stock_transfer(L1579)} & \code{CheckConstraint} \code{received_qty >= 0 AND received_qty <= quantity} trên \code{stock_transfer_items} \\
+  BR-15 & Phân tách trách nhiệm Maker--Checker (cấu hình được) & \code{api/dependencies/auth.py:enforce_maker_checker(L281--308)} ném \code{MakerCheckerViolationException(403)} & Tham số \code{system_settings['enforce_maker_checker']}; ngoại lệ khẩn cấp chỉ cho \code{SUPER_ADMIN} \\
+  BR-16 & Đồng bộ 3D Digital Twin tin cậy sau khi DB Commit & \code{warehouse_service.py:get_digital_twin_scene(L346)}; \code{connection_manager.py:broadcast_warehouse(L187)} & Cột \code{warehouses.scene_sequence} tăng đơn điệu + PostgreSQL \code{LISTEN/NOTIFY} (\code{wms_events}) \\
+  BR-17 & Mã QR chống giả mạo HMAC-SHA256 & \code{infrastructure/security/qr_tokens.py}: \code{generate_batch_qr_token(L11)}, \code{verify_batch_qr_token(L18)}, \code{generate_bin_qr_token(L24)} & Ràng buộc \code{UNIQUE} trên \code{batches.qr_token} và \code{warehouse_bins.location_qr_token} \\
+  BR-18 & Chống trùng lặp cảnh báo (Alert Deduplication) & \code{batch_inventory_service.py:upsert_active_alert(L67--113)} & Partial unique index \code{uq_alerts_active_dedup} (\code{NULLS NOT DISTINCT}) trên trạng thái \code{OPEN}/\code{ACKNOWLEDGED} \\
+  BR-19 & Tách mô phỏng tối ưu (chỉ đọc) và Áp dụng (sinh Transfer) & \code{optimization_service.py:run_optimization(L309)} \& \code{apply_optimization_run(L659)} & Mô phỏng chỉ ghi \code{optimization_runs}/\code{recommendations}; áp dụng đi qua luồng \code{StockTransfer} \\
+  BR-20 & Phân quyền Zero-Trust Backend (JWT + \code{token_version} + RBAC) & \code{api/dependencies/auth.py:authenticate_raw_token(L121)}, \code{require_permissions(L235)}; \code{api/ws.py:_authenticate_ws_user(L74)} & Kiểm sống \code{users.token_version}, \code{users.is_active}, \code{user_sessions.revoked_at} \\
+  BR-21 & Validate đầu vào 2 lớp (FE + BE) & Backend: 98 Pydantic v2 schemas (\code{api/v1/schemas/*.py} + inline). Frontend: kiểm tra bằng React state/HTML5 tự viết (\textit{không cài \code{react-hook-form}/\code{zod}}) & \code{RequestValidationError} $\rightarrow$ \code{422 VALIDATION_ERROR} (\code{core/exceptions.py:L57}) \\
+  BR-22 & Nhất quán Báo cáo với Sổ cái \& Kiểm tra Chất lượng Dữ liệu & \code{intelligence.py} truy vấn trực tiếp bảng giao dịch gốc; \code{analytics_etl_service.py:run_data_quality_checks(L1696)} (8 DQ checks) & Kiểm chứng bằng \code{test_seed_reconciliation_contract} và kiểm thử DQ tích hợp \\
+  BR-23 & Chuẩn hóa hiển thị, PDF UTF-8 \& chống Excel Formula Injection & \code{infrastructure/exporters.py}: \code{_safe_excel_cell(L65)}, \code{export_rows_to_xlsx(L79)}, \code{export_rows_to_pdf(L110)}; \code{frontend/src/utils/formatters.ts} & Toàn bộ dấu thời gian lưu \code{TIMESTAMPTZ} chuẩn UTC tại PostgreSQL \\
+  BR-24 & Bảo vệ chống xóa dây chuyền an toàn (Safe Cascade Guard) & \code{master_service.py:delete_category(L142)}, \code{deactivate_product(L320)}, \code{deactivate_supplier(L611)} ném \code{ResourceInUseException} & Khóa ngoại \code{ON DELETE RESTRICT} trên thực thể giao dịch + 3 trigger chống reparent xuyên kho \\
+\end{longtable}
+\endgroup

@@ -1,0 +1,174 @@
+@startuml 04_class_identity_rbac
+' SmartWMS 3D — Sơ đồ Lớp Cụm 1: Định danh, RBAC, Phiên đa thiết bị & Phạm vi kho
+' Đối chiếu: backend/app/infrastructure/db/models/identity.py (10 bảng) & api/dependencies/auth.py
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "DejaVu Sans"
+
+abstract class Base <<DeclarativeBase>>
+class UUIDPrimaryKeyMixin <<Mixin>> {
+  +id: UUID <<PK>>
+}
+class CreatedAtMixin <<Mixin>> {
+  +created_at: datetime
+}
+class TimestampMixin <<Mixin>> {
+  +updated_at: datetime
+}
+CreatedAtMixin <|-- TimestampMixin
+
+class User {
+  +id: UUID <<PK>>
+  +username: str <<UQ>>
+  +email: str <<UQ>>
+  +password_hash: str
+  +full_name: str
+  +phone: str?
+  +token_version: int
+  +is_active: bool
+  +must_change_password: bool
+  +password_changed_at: datetime?
+  +last_login_at: datetime?
+}
+
+class Role {
+  +id: UUID <<PK>>
+  +code: str <<UQ>>
+  +name: str
+  +description: str?
+  +is_system: bool
+}
+
+class Permission {
+  +id: UUID <<PK>>
+  +code: str <<UQ>>
+  +module_id: str
+  +action: str
+  +description: str?
+}
+
+class UserRole <<Associative>> {
+  +user_id: UUID <<PK, FK>>
+  +role_id: UUID <<PK, FK>>
+  +assigned_by: UUID? <<FK>>
+  +assigned_at: datetime
+}
+
+class RolePermission <<Associative>> {
+  +role_id: UUID <<PK, FK>>
+  +permission_id: UUID <<PK, FK>>
+  +granted_at: datetime
+}
+
+class UserWarehouse <<Associative>> {
+  +user_id: UUID <<PK, FK>>
+  +warehouse_id: UUID <<PK, FK>>
+  +assigned_by: UUID? <<FK>>
+  +assigned_at: datetime
+}
+
+class UserSession {
+  +id: UUID <<PK>>
+  +user_id: UUID <<FK>>
+  +user_agent: str?
+  +device_label: str?
+  +ip_address: str?
+  +remember_me: bool
+  +last_activity_at: datetime
+  +expires_at: datetime
+  +revoked_at: datetime?
+  +revoke_reason: str?
+}
+
+class RefreshToken {
+  +id: UUID <<PK>>
+  +user_id: UUID <<FK>>
+  +session_id: UUID? <<FK>>
+  +token_hash: str <<UQ>>
+  +family_id: UUID
+  +replaced_by_id: UUID? <<FK>>
+  +remember_me: bool
+  +expires_at: datetime
+  +revoked_at: datetime?
+  +device_info: str?
+}
+
+class PasswordResetToken {
+  +id: UUID <<PK>>
+  +user_id: UUID <<FK>>
+  +token_hash: str <<UQ>>
+  +expires_at: datetime
+  +used_at: datetime?
+  +revoked_at: datetime?
+  +requested_ip: str?
+  +used_ip: str?
+}
+
+class PasswordHistory {
+  +id: UUID <<PK>>
+  +user_id: UUID <<FK>>
+  +password_hash: str
+  +created_at: datetime
+}
+
+class CurrentUser <<dataclass(slots=True)>> {
+  +id: UUID
+  +username: str
+  +email: str
+  +full_name: str
+  +roles: list[str]
+  +permissions: set[str]
+  +token_version: int
+  +must_change_password: bool
+  +warehouse_ids: set[UUID]
+  +current_session_id: UUID?
+  --
+  +primary_role: str <<property>>
+  +is_super_admin: bool <<property>>
+  +has_global_warehouse_scope: bool <<property>>
+}
+
+class LogoutContext <<dataclass(slots=True)>> {
+  +actor: CurrentUser?
+  +session_id: UUID?
+  +cookie_refresh_token: str?
+}
+
+class Warehouse <<External Entity>> {
+  +id: UUID <<PK>>
+  +code: str
+}
+
+' Kế thừa Mixin / Base (minh họa tiêu biểu; cả 10 ORM Entity đều kế thừa Base)
+UUIDPrimaryKeyMixin <|-- User
+TimestampMixin <|-- User
+Base <|-- User
+UUIDPrimaryKeyMixin <|-- Role
+CreatedAtMixin <|-- Role
+Base <|-- Role
+UUIDPrimaryKeyMixin <|-- Permission
+Base <|-- Permission
+
+' Quan hệ ORM thực tế (tuân thủ quy tắc đơn chủ sở hữu cho hợp thành UML)
+User "1" *-- "0..*" UserRole : cascade delete-orphan
+Role "1" -- "0..*" UserRole : RESTRICT
+Role "1" *-- "0..*" RolePermission : cascade delete-orphan
+Permission "1" -- "0..*" RolePermission : ON DELETE CASCADE
+
+User "1" *-- "0..*" UserWarehouse : cascade delete-orphan
+Warehouse "1" -- "0..*" UserWarehouse : ON DELETE CASCADE
+
+User "1" *-- "0..*" UserSession : cascade delete-orphan
+User "1" *-- "0..*" RefreshToken : cascade delete-orphan
+UserSession "0..1" o-- "0..*" RefreshToken : session (CASCADE)
+RefreshToken "0..1" --> "0..1" RefreshToken : replaced_by_id
+
+User "1" *-- "0..*" PasswordResetToken : cascade delete-orphan
+User "1" *-- "0..*" PasswordHistory : cascade delete-orphan
+
+' Ánh xạ Runtime Principal
+User ..> CurrentUser : build_current_user()
+LogoutContext o-- "0..1" CurrentUser : actor
+
+@enduml

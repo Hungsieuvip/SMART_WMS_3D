@@ -1,0 +1,86 @@
+\chapter{Giới thiệu bài tập lớn}
+
+\section{Bối cảnh và mục tiêu}
+
+Quản lý kho hàng (\textit{Warehouse Management System -- WMS}) trong các doanh nghiệp phân phối, sản xuất thực phẩm, dược phẩm hoặc linh kiện kỹ thuật đòi hỏi độ chính xác nghiêm ngặt đồng thời ở ba khía cạnh: \textbf{toàn vẹn số lượng tồn kho} dưới áp lực nhiều nhân viên thao tác song song, \textbf{truy xuất nguồn gốc hai chiều theo từng lô hàng} (từ nhà cung cấp, chứng từ nhập, kết quả kiểm định chất lượng đến vị trí lưu trữ và đơn xuất), và \textbf{khả năng quan sát không gian lưu trữ vật lý} (khu vực nhiệt độ, tải trọng dãy kệ/tầng/ô và lộ trình lấy hàng).
+
+Trên thực tế, khi vận hành kho bằng công cụ rời rạc hoặc hệ thống chỉ lưu tổng tồn theo mã hàng (SKU), doanh nghiệp thường gặp năm nhóm vấn đề lớn:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Sai lệch tồn kho và xung đột đồng thời:} Nhiều thao tác phân bổ xuất kho, xếp kệ hoặc điều chuyển chạm cùng một ô kệ (\textit{Bin}) và lô hàng (\textit{Batch}) dễ dẫn đến âm tồn, giữ chỗ vượt quá thực tế hoặc khóa chết (\textit{deadlock}) cơ sở dữ liệu.
+  \item \textbf{Đứt gãy kiểm soát chất lượng và hạn sử dụng:} Lô hàng chưa qua kiểm định (QC), đã hỏng, hết hạn hoặc đang bị thu hồi vẫn có nguy cơ bị cấp phát nhầm nếu thiếu cổng chặn ở mức nghiệp vụ và cơ sở dữ liệu.
+  \item \textbf{Quá tải vật lý và xếp sai khu vực lưu trữ:} Xếp hàng vượt tải trọng cho phép ở mức ô (Bin), tầng (Level) hoặc dãy kệ (Rack), hoặc đưa hàng lạnh/đông lạnh/nguy hiểm vào khu vực nhiệt độ thường.
+  \item \textbf{Khó khoanh vùng sự cố thu hồi lô:} Khi một lô hàng gặp sự cố chất lượng, việc rà soát thủ công toàn bộ vị trí đang lưu trữ, các lệnh soạn hàng chưa xuất, lệnh điều chuyển đang vận chuyển và các đơn hàng đã giao tốn nhiều giờ và dễ bỏ sót.
+  \item \textbf{Thiếu trực quan hóa không gian kho:} Dữ liệu dạng bảng thuần túy không giúp quản lý kho nhận diện nhanh các điểm nghẽn tải trọng, các ô chứa lô cận hạn hoặc lô đang bị thu hồi trên sơ đồ mặt bằng kho.
+\end{enumerate}
+
+Nhằm giải quyết bài toán trên trong khuôn khổ học phần \textbf{Lập trình hướng đối tượng (MI4090)}, nhóm đã xây dựng hệ thống \textbf{SmartWMS 3D} thuộc nhánh \textit{Hệ thống thông tin quản lý lai trực quan hóa không gian 3D (Spatial \& Interactive MIS)} với sáu mục tiêu cốt lõi (\texttt{BO-01} đến \texttt{BO-06}):
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{BO-01 -- Toàn vẹn sổ cái và giao dịch ACID:} Đảm bảo mọi biến động tồn kho tuân thủ bất biến không âm ($q_{\text{reserved}} + q_{\text{quarantined}} \le q_{\text{on\_hand}}$), khóa hàng theo thứ tự chuẩn chống deadlock và ghi nhật ký bất biến (\textit{append-only}) không thể sửa hoặc xóa.
+  \item \textbf{BO-02 -- Chu trình nhập, kiểm định QC và xếp kệ có kiểm soát:} Hỗ trợ đầy đủ dung sai nhập dư cấu hình được, sinh mã QR chống giả mạo bằng HMAC-SHA256, cổng kiểm định QC (đạt, không đạt, đạt một phần, ghi đè theo Maker--Checker) và xếp kệ phân tách (Split Putaway) kiểm tra tải trọng 3 cấp (Bin--Level--Rack).
+  \item \textbf{BO-03 -- Cấp phát FEFO/FIFO và truy xuất nguồn gốc 2 chiều:} Ưu tiên xuất kho nghiêm ngặt theo hạn sử dụng (FEFO) hoặc thời điểm nhập (FIFO) chỉ trên lô đã phát hành và còn hạn; hỗ trợ quét QR truy xuất phả hệ đầy đủ và quy trình thu hồi lô 2 bước (phong tỏa tức thời -- phê duyệt khoanh vùng ảnh hưởng).
+  \item \textbf{BO-04 -- Bản sao số 3D thời gian thực (3D Digital Twin):} Mô hình hóa cấu trúc kho 4 cấp (\texttt{Warehouse} $\rightarrow$ \texttt{Zone} $\rightarrow$ \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin}) bằng Three.js, đồng bộ trạng thái sau commit qua WebSocket và PostgreSQL \texttt{LISTEN/NOTIFY} với số thứ tự tăng đơn điệu (\texttt{scene\_sequence}).
+  \item \textbf{BO-05 -- Kiểm kê hiện trường, tối ưu hóa và báo cáo chuẩn hóa:} Tích hợp quét mã vạch/QR xác thực hiện trường, kiểm kê định kỳ (\textit{Cycle Count}), tối ưu hóa sắp xếp vị trí (\textit{Slotting}) tách biệt giữa mô phỏng và áp dụng, cùng 6 báo cáo thống kê xuất Excel/PDF UTF-8 an toàn.
+  \item \textbf{BO-06 -- Bảo mật Zero-Trust và khả năng mở rộng có kiểm soát:} Kiểm soát truy cập dựa trên vai trò (7 vai trò, 86 mã quyền), phân tách trách nhiệm Maker--Checker, quản lý phiên đa thiết bị, phạm vi dữ liệu theo kho và kiến trúc 7 cờ tính năng (\textit{Feature Flags}) cho phép vận hành gọn nhẹ ở chế độ \textit{Lean Core WMS} hoặc mở rộng sang \textit{Full Enterprise}.
+\end{itemize}
+
+\section{Phạm vi, công nghệ sử dụng và bảng phân công công việc}
+
+\subsection{Phạm vi chức năng: Trọng tâm Lean Core WMS và điểm mở rộng}
+
+Mã nguồn SmartWMS 3D quản lý phạm vi chức năng thông qua cơ chế \textbf{7 Feature Flags tập trung} được định nghĩa đồng bộ giữa Backend (\nolinkurl{backend/app/core/feature_flags.py}) và Frontend (\nolinkurl{frontend/src/config/featureFlags.ts}). Ở cấu hình mặc định, cả 7 cờ đều nhận giá trị \texttt{False}, tạo thành phiên bản \textbf{Lean Core WMS} tập trung vào 6 nhánh chức năng vận hành kho thiết yếu (\texttt{F1.1}--\texttt{F1.6}):
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{F1.1 -- Quản trị hệ thống \& phiên:} Đăng nhập, xoay vòng Refresh Token, phiên đa thiết bị, khôi phục mật khẩu, quản trị người dùng/vai trò/phạm vi kho, nhật ký kiểm toán (\texttt{audit\_logs}) và cấu hình hệ thống (\texttt{system\_settings}).
+  \item \textbf{F1.2 -- Quản lý danh mục \& kho 4 cấp:} Danh mục sản phẩm phân cấp, sản phẩm (SKU, kích thước, loại lưu trữ, phân loại ABC), nhà cung cấp và cấu hình cấu trúc không gian kho 4 cấp kèm tọa độ 3D.
+  \item \textbf{F1.3 -- Lô hàng, tồn kho, quét QR \& kiểm kê:} Sổ cái tồn kho theo cặp \texttt{(bin\_id, batch\_id)}, phả hệ lô 2 chiều, thu hồi lô 2 bước, điều chỉnh tồn kho Maker--Checker, quét xác thực hiện trường và kiểm kê định kỳ (\textit{Cycle Count}).
+  \item \textbf{F1.4 -- Vận hành kho cốt lõi:} Phiếu nhập kho, tiếp nhận tạo lô/QR, kiểm định QC \& Override, Split Putaway, phiếu xuất kho FEFO/FIFO, thực thi Pick Tasks (hoàn tất / thiếu hàng Short-Pick), xuất kho (Dispatch) và điều chuyển kho 2 pha.
+  \item \textbf{F1.5 -- 3D Digital Twin \& tối ưu Slotting:} Quan sát mô hình kho 3D tương tác, độ lấp đầy, trực quan hóa lộ trình soạn hàng và chạy/áp dụng bài toán tối ưu vị trí lưu trữ (\texttt{SLOTTING}).
+  \item \textbf{F1.6 -- Báo cáo \& cảnh báo thời gian thực:} Dashboard KPI tổng quan, 6 báo cáo xuất Excel/PDF (\texttt{BC-01}--\texttt{BC-06}) và trung tâm cảnh báo realtime có chống trùng lặp.
+\end{itemize}
+
+Ở chế độ \textbf{Lean Core}, Backend cung cấp \textbf{127 đường dẫn / 150 thao tác OpenAPI HTTP} (đã tính 2 route phát triển \texttt{dev\_emails.py}), endpoint \texttt{GET /metrics} và \textbf{2 kênh WebSocket hoạt động} (\texttt{/ws/warehouse/\{id\}}, \texttt{/ws/alerts}). Khi bật đủ 7 Feature Flags (\textbf{Full Enterprise}), hệ thống mở rộng thêm 4 phân hệ nâng cao (Mua hàng PR/PO, Đơn bán hàng Sales Orders, Quy trình phê duyệt/SLA/Ngoại lệ và Kho dữ liệu BI Analytics trên schema \texttt{analytics.*}) cùng các tính năng 3D Playback, What-If Simulation và 3 bài toán tối ưu nâng cao, nâng tổng số lên \textbf{188 đường dẫn / 223 thao tác OpenAPI HTTP} và \textbf{3 kênh WebSocket}. Báo cáo này lấy \textbf{Lean Core WMS} làm trọng tâm trình bày ở các Chương 2, 3, 5, 6 và phân tích phần mở rộng 7 cờ tại Mục~\ref{sec:design-extension} (Chương 4).
+
+\subsection{Ngăn xếp công nghệ thực tế}
+
+Toàn bộ công nghệ và phiên bản được liệt kê trong Bảng~\ref{tab:tech-stack} được kiểm chứng trực tiếp từ các tệp cấu hình thực tế của kho mã nguồn (\nolinkurl{backend/pyproject.toml}, \nolinkurl{frontend/package.json} và \nolinkurl{docker-compose.yml}). Hệ thống được thiết kế theo triết lý giảm tối đa hạ tầng phụ thuộc: \textbf{không sử dụng Redis hay Celery} mà khai thác trực tiếp PostgreSQL 16 (bảng \texttt{UNLOGGED}, Advisory Locks, \texttt{LISTEN/NOTIFY}) kết hợp tiến trình nền \nolinkurl{backend/app/worker.py}; ở phía giao diện \textbf{không cài đặt \texttt{react-hook-form} hay \texttt{zod}} mà sử dụng quản lý trạng thái React kết hợp kiểm tra hợp lệ HTML5/TypeScript tự xây dựng.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ngăn xếp công nghệ thực tế sử dụng trong dự án SmartWMS 3D}
+  \label{tab:tech-stack}
+  \small
+  \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Tầng / Thành phần} & \textbf{Công nghệ \& Phiên bản} & \textbf{Vai trò cụ thể trong kho mã nguồn} \\
+    \midrule
+    Backend Core & Python 3.12 ($\ge 3.11$), FastAPI $\ge 0.115.0$, Uvicorn $\ge 0.32.0$ & REST API bất đồng bộ, WebSocket server, middleware bảo mật \& Prometheus \texttt{/metrics} \\
+    ORM \& Migration & SQLAlchemy 2.0 Async ($\ge 2.0.36$), AsyncPG $\ge 0.30.0$, Psycopg 3 $\ge 3.2.0$, Alembic $\ge 1.14.0$ & Ánh xạ 76 thực thể ORM, quản lý phiên giao dịch ACID (Unit of Work) và 6 bản migration \\
+    Validation \& Bảo mật & Pydantic v2 $\ge 2.10.0$, \texttt{pydantic-settings}, \texttt{argon2-cffi} $\ge 23.1.0$, PyJWT $\ge 2.10.0$ & Kiểm tra đầu vào chặt chẽ, băm mật khẩu Argon2id, xác thực JWT, HMAC-SHA256 QR \\
+    Xuất tệp \& QR & \texttt{openpyxl} $\ge 3.1.5$, \texttt{reportlab} $\ge 4.2.5$, \texttt{qrcode[pil]} $\ge 8.0$ & Xuất 6 báo cáo Excel chống OWASP Formula Injection, PDF tiếng Việt UTF-8 (DejaVuSans), in nhãn QR \\
+    Cơ sở dữ liệu & PostgreSQL 16 (\texttt{postgres:16-alpine}) & 76 bảng (65 \texttt{public} + 11 \texttt{analytics}), 158 FK, 185 Check, 46 Unique, 34 Triggers, \texttt{LISTEN/NOTIFY} \\
+    Frontend SPA & React \texttt{\textasciicircum 18.3.1}, TypeScript \texttt{\textasciicircum 5.7.2} (strict), Vite \texttt{\textasciicircum 6.0.3}, Tailwind CSS \texttt{\textasciicircum 3.4.16} & 29 trang giao diện SPA (\texttt{*Page.tsx}), định tuyến bảo vệ theo quyền và Feature Flags \\
+    Dữ liệu \& Đồ họa 3D & React Router \texttt{\textasciicircum 6.28.0}, TanStack Query \texttt{\textasciicircum 5.62.0}, Recharts \texttt{\textasciicircum 2.15.0}, Three.js \texttt{\textasciicircum 0.170.0}, R3F \texttt{\textasciicircum 8.18.0}, Drei \texttt{\textasciicircum 9.122.0} & Đồng bộ cache API, biểu đồ Dashboard/Báo cáo, dựng cảnh 3D Digital Twin (\texttt{InstancedBinsMesh}) \\
+    Kiểm thử \& Chất lượng & Pytest $\ge 8.3.0$, \texttt{pytest-asyncio}, HTTPX, Ruff, Mypy; Vitest \texttt{\textasciicircum 2.1.8}, RTL \texttt{\textasciicircum 16.1.0}, Playwright \texttt{\textasciicircum 1.65.2} & 97 ca Pytest Backend, 52 ca Vitest Frontend, 11 kịch bản Playwright E2E, kiểm tĩnh Ruff/Mypy/TSC \\
+    Đóng gói \& CI & Multi-stage Docker, Docker Compose (6 dịch vụ), Nginx, GitHub Actions & Triển khai chuẩn hóa (\texttt{postgres}, \texttt{db-init}, \texttt{db-migrate}, \texttt{backend}, \texttt{wms\_worker}, \texttt{frontend}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Bảng phân công công việc trong nhóm}
+
+Nhóm thực hiện (Nhóm 22 -- Mã lớp \texttt{174374}) gồm \textbf{02 sinh viên} học phần Lập trình hướng đối tượng (MI4090), phân chia trách nhiệm theo ranh giới phân hệ rõ ràng qua hợp đồng REST API/DTO và Registry giao diện (Bảng~\ref{tab:team-allocation}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Thông tin thành viên và phân công công việc Nhóm 22 (02 sinh viên)}
+  \label{tab:team-allocation}
+  \small
+  \begin{tabularx}{\textwidth}{@{}cll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.5cm}@{}}
+    \toprule
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Phạm vi phân hệ, UC, kiểm thử \& chương báo cáo phụ trách} & \textbf{Vai trò / Tỷ trọng} \\
+    \midrule
+    1 & Phan Mạnh Hùng & 202418908 & Thiết kế kiến trúc 4 tầng, CSDL PostgreSQL (76 bảng, 6 migrations, 34 triggers, seed dữ liệu); xác thực JWT/RBAC, phiên đa thiết bị \& phạm vi kho (\texttt{UC-01}, \texttt{UC-24}, \texttt{UC-26}); cấu trúc kho 4 cấp \& 3D Digital Twin WebGL + WebSocket (\texttt{UC-04}, \texttt{UC-16}); toàn bộ lõi giao dịch ACID Nhập--QC--Putaway--Xuất FEFO--Điều chuyển 2 pha--Truy xuất--Thu hồi--Kiểm kê (\texttt{UC-05}--\texttt{UC-15}, \texttt{UC-25}); 6 thuật toán tối ưu \& mẫu GoF Strategy/Registry (\texttt{UC-17}--\texttt{UC-20}); phân hệ mở rộng (\texttt{UC-27}, \texttt{UC-28}); đóng gói Docker Compose, CI/CD, 105 ca Pytest Backend; viết chính Chương 1, 3, 4, 5, 7. & Nhóm trưởng ($\approx 70\%$) \\
+    \addlinespace[0.3em]
+    2 & Phan Tiến Hưng & 202418912 & Phân hệ Danh mục Sản phẩm/SKU \& Nhà cung cấp (\texttt{UC-02}, \texttt{UC-03}: \code{products.py}, \code{suppliers.py}, \code{master_service.py} và giao diện liên quan); phân hệ Dashboard Điều hành, 6 Báo cáo Excel/PDF UTF-8 và Trung tâm Cảnh báo (\texttt{UC-21}, \texttt{UC-22}, \texttt{UC-23}: \code{DashboardPage}, \code{AnalyticsPage}, \code{NotificationsPage}); hỗ trợ kiểm thử Frontend Vitest (52 ca) \& chạy kịch bản trình duyệt Playwright E2E (11 ca); biên tập Chương 2, 6, 8 và các Phụ lục. & Thành viên ($\approx 30\%$) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

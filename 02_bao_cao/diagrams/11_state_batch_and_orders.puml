@@ -1,0 +1,76 @@
+@startuml 11_state_batch_and_orders
+' SmartWMS 3D — Sơ đồ Trạng thái Vòng đời Lô hàng (Batch) & Chứng từ Nghiệp vụ
+' Đối chiếu: CheckConstraint trong models/batch_inventory.py (L62) & models/operations.py (L54, L290, L492)
+
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+
+state "1. Vòng đời Lô hàng (Batch.status — 6 trạng thái)" as BatchSM {
+  [*] --> PENDING_QC : receive_inbound_order()\n[category.requires_qc = true]
+  [*] --> RELEASED : receive_inbound_order()\n[category.requires_qc = false]
+
+  PENDING_QC --> RELEASED : create_qc_inspection()\n[result IN ('PASS','CONDITIONAL_PASS')]
+  PENDING_QC --> QUARANTINED : create_qc_inspection()\n[result == 'FAIL']
+  PENDING_QC --> EXPIRED : scan_and_block_expired_batches()\n[expiry_date <= today, BR-10]
+
+  QUARANTINED --> RELEASED : override_qc_inspection()\n[new_result IN ('PASS','CONDITIONAL_PASS')\n& Maker-Checker BR-15]
+  RELEASED --> QUARANTINED : override_qc_inspection()\n[new_result == 'FAIL']
+
+  RELEASED --> EXPIRED : scan_and_block_expired_batches() /\nrun_auto_expire_batches()\n[expiry_date <= today, chuyển qty_quarantined]
+  RELEASED --> DEPLETED : dispatch_outbound_order()\n[SUM(InventoryStock.qty_on_hand) == 0]
+
+  PENDING_QC --> RECALLED : approve_batch_recall() [BR-11]
+  RELEASED --> RECALLED : approve_batch_recall() [BR-11]
+  QUARANTINED --> RECALLED : approve_batch_recall() [BR-11]
+  EXPIRED --> RECALLED : approve_batch_recall() [BR-11]
+
+  DEPLETED --> [*]
+  RECALLED --> [*]
+}
+
+state "2. Vòng đời Phiếu Xuất kho (OutboundOrder.status — 7 trạng thái)" as OutboundSM {
+  state "DRAFT" as O_DRAFT
+  state "APPROVED" as O_APPROVED
+  state "ALLOCATED" as O_ALLOCATED
+  state "PICKING" as O_PICKING
+  state "PACKED" as O_PACKED
+  state "DISPATCHED" as O_DISPATCHED
+  state "CANCELLED" as O_CANCELLED
+
+  [*] --> O_DRAFT : create_outbound_order()
+  O_DRAFT --> O_APPROVED : approve_outbound_order()\n[Maker-Checker BR-15]
+  O_APPROVED --> O_ALLOCATED : allocate_outbound_order()\n[Đủ tồn FEFO/FIFO, sinh PickTasks]
+  O_ALLOCATED --> O_PICKING : start_pick_task() /\ncomplete_pick_task()
+  O_PICKING --> O_PACKED : [Trạng thái dự phòng CheckConstraint]
+  O_PICKING --> O_DISPATCHED : dispatch_outbound_order()\n[0 PickTask PENDING/IN_PROGRESS]
+  O_PACKED --> O_DISPATCHED : dispatch_outbound_order()
+
+  O_DRAFT --> O_CANCELLED : cancel_outbound_order()
+  O_APPROVED --> O_CANCELLED : cancel_outbound_order()
+  O_ALLOCATED --> O_CANCELLED : cancel_outbound_order()\n[Hoàn trả qty_reserved]
+  O_PICKING --> O_CANCELLED : cancel_outbound_order()\n[Hoàn trả phần chưa xuất]
+  O_PACKED --> O_CANCELLED : cancel_outbound_order()\n[Hoàn trả qty_reserved]
+
+  O_DISPATCHED --> [*]
+  O_CANCELLED --> [*]
+}
+
+state "3. Vòng đời Lệnh Điều chuyển 2 pha (StockTransfer.status — 5 trạng thái)" as TransferSM {
+  state "DRAFT" as T_DRAFT
+  state "APPROVED" as T_APPROVED
+  state "IN_TRANSIT" as T_IN_TRANSIT
+  state "COMPLETED" as T_COMPLETED
+  state "CANCELLED" as T_CANCELLED
+
+  [*] --> T_DRAFT : create_stock_transfer()
+  T_DRAFT --> T_APPROVED : approve_stock_transfer()\n[Maker-Checker & giữ chỗ nguồn]
+  T_APPROVED --> T_IN_TRANSIT : dispatch_stock_transfer()\n[Trừ tồn Bin nguồn, ghi TRANSFER_OUT]
+  T_IN_TRANSIT --> T_COMPLETED : complete_stock_transfer()\n[Kiểm BR-05/06/07 Bin đích;\nnếu received_qty < quantity lập phiếu hao hụt BR-14]
+  T_DRAFT --> T_CANCELLED : cancel_stock_transfer()
+  T_APPROVED --> T_CANCELLED : cancel_stock_transfer()\n[Giải phóng giữ chỗ]
+
+  T_COMPLETED --> [*]
+  T_CANCELLED --> [*]
+}
+
+@enduml

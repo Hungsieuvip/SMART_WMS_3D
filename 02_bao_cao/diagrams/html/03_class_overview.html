@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sơ đồ lớp tổng quan 5 cụm miền cốt lõi (Lean Core WMS)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f7f8fa;
+      --color-ink: #162436;
+      --color-muted: #42546a;
+      --color-accent: #145388;
+      --font-sans: 'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 960px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: 1.75rem;
+      font-weight: 400;
+      color: var(--color-ink);
+      margin-bottom: 1rem;
+    }
+    svg { width: 100%; min-width: 880px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Chương 3 · Thiết kế hướng đối tượng · Sơ đồ lớp tổng quan</p>
+    <h1>Sơ đồ lớp tổng quan 5 cụm miền cốt lõi (Lean Core WMS)</h1>
+    <svg viewBox="0 0 880 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="03_class_overview-title 03_class_overview-desc">
+      <title id="03_class_overview-title">Sơ đồ lớp tổng quan 5 cụm miền cốt lõi (Lean Core WMS)</title>
+      <desc id="03_class_overview-desc">Liên kết giữa 5 cụm thực thể cốt lõi của SmartWMS 3D: Định danh RBAC, Danh mục &amp; Kho 4 cấp 3D, Hạt nhân Lô &amp; Sổ cái Tồn kho, Nghiệp vụ Kho &amp; Kiểm kê M1, và Cảnh báo/Tối ưu/Audit.</desc>
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#42546a"/>
+      </marker>
+      <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#145388"/>
+      </marker>
+      <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#0f766e"/>
+      </marker>
+      <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#9f1239"/>
+      </marker>
+      <marker id="arrow-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-triangle-accent" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#145388" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle-link" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#0f766e" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-diamond-filled" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#162436"/>
+      </marker>
+      <marker id="uml-diamond-hollow" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#145388" stroke-width="1.1"/>
+      </marker>
+    </defs>
+      <rect width="100%" height="100%" fill="#f7f8fa"/>
+      <line x1="384" y1="92" x2="440" y2="92" fill="none" stroke="#42546a" stroke-width="1.2" marker-end="url(#uml-open)"/>
+      <line x1="560" y1="164" x2="560" y2="204" fill="none" stroke="#145388" stroke-width="1.4" marker-end="url(#uml-open-accent)"/>
+      <line x1="680" y1="164" x2="680" y2="204" fill="none" stroke="#0f766e" stroke-width="1.3" marker-end="url(#uml-open)"/>
+      <line x1="240" y1="164" x2="240" y2="204" fill="none" stroke="#42546a" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <line x1="280" y1="368" x2="280" y2="328" fill="none" stroke="#145388" stroke-width="1.4" marker-end="url(#uml-open-accent)"/>
+      <line x1="600" y1="328" x2="600" y2="368" fill="none" stroke="#0f766e" stroke-width="1.3" marker-end="url(#uml-open)"/>
+      <line x1="476" y1="436" x2="512" y2="436" fill="none" stroke="#42546a" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <rect x="392" y="68" width="44" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="414" y="79" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Scope</text>
+      <rect x="404" y="176" width="144" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="476" y="187" fill="#145388" font-size="9" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Product/Supplier → Batch</text>
+      <rect x="696" y="176" width="76" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="734" y="187" fill="#0f766e" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Bin ↔ Stock</text>
+      <rect x="92" y="176" width="136" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="160" y="187" fill="#55667c" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">actor_id / approved_by</text>
+      <rect x="280" y="340" width="180" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="370" y="351" fill="#145388" font-size="9.5" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Biến động sổ cái &amp; Pick/QC/CC</text>
+      <rect x="624" y="340" width="124" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="686" y="351" fill="#0f766e" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Alert / Opt / Audit</text>
+      <rect x="24" y="20" width="360" height="144" rx="8" fill="#f7f8fa"/>
+      <rect x="24" y="20" width="360" height="144" rx="8" fill="#ffffff" stroke="#162436" stroke-width="1.2"/>
+      <rect x="25" y="21" width="358" height="38" rx="7" fill="#eef1f5"/>
+      <rect x="25" y="52" width="358" height="7" fill="#eef1f5"/>
+      <line x1="24" y1="59" x2="384" y2="59" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="38" y="38" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Cụm 1 · Định danh, RBAC &amp; Phiên</text>
+      <text x="38" y="53" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">models/identity.py (10 bảng) · Hình 3.3</text>
+      <rect x="38" y="70" width="44" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="60" y="84.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">User</text>
+      <rect x="90" y="70" width="44" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="112" y="84.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Role</text>
+      <rect x="142" y="70" width="80" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="182" y="84.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Permission</text>
+      <rect x="230" y="70" width="68" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="264" y="84.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">UserRole</text>
+      <rect x="38" y="98" width="108" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="92" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">RolePermission</text>
+      <rect x="154" y="98" width="100" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="204" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">UserWarehouse</text>
+      <rect x="262" y="98" width="88" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="306" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">UserSession</text>
+      <rect x="38" y="126" width="96" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="86" y="140.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">RefreshToken</text>
+      <rect x="440" y="20" width="416" height="144" rx="8" fill="#f7f8fa"/>
+      <rect x="440" y="20" width="416" height="144" rx="8" fill="#ffffff" stroke="#162436" stroke-width="1.2"/>
+      <rect x="441" y="21" width="414" height="38" rx="7" fill="#eef1f5"/>
+      <rect x="441" y="52" width="414" height="7" fill="#eef1f5"/>
+      <line x1="440" y1="59" x2="856" y2="59" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="454" y="38" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Cụm 2 · Danh mục &amp; Kho 4 cấp 3D</text>
+      <text x="454" y="53" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">models/master_topology.py (8 bảng) · Hình 3.4</text>
+      <rect x="454" y="70" width="68" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="488" y="84.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Supplier</text>
+      <rect x="530" y="70" width="112" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="586" y="84.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">ProductCategory</text>
+      <rect x="650" y="70" width="64" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="682" y="84.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Product</text>
+      <rect x="722" y="70" width="76" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="760" y="84.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Warehouse</text>
+      <rect x="454" y="98" width="100" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="504" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">WarehouseZone</text>
+      <rect x="562" y="98" width="100" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="612" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">WarehouseRack</text>
+      <rect x="670" y="98" width="108" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="724" y="112.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">WarehouseLevel</text>
+      <rect x="454" y="126" width="96" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="502" y="140.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">WarehouseBin</text>
+      <rect x="140" y="204" width="600" height="124" rx="8" fill="#f7f8fa"/>
+      <rect x="140" y="204" width="600" height="124" rx="8" fill="rgba(20,83,136,0.08)" stroke="#145388" stroke-width="1.2"/>
+      <rect x="141" y="205" width="598" height="38" rx="7" fill="rgba(20,83,136,0.12)"/>
+      <rect x="141" y="236" width="598" height="7" fill="rgba(20,83,136,0.12)"/>
+      <line x1="140" y1="243" x2="740" y2="243" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <text x="154" y="222" fill="#145388" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Cụm 3 · Hạt nhân Lô hàng, Sổ cái Tồn kho &amp; Thu hồi (Core Ledger)</text>
+      <text x="154" y="237" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">models/batch_inventory.py (6 bảng) · Hình 3.5</text>
+      <rect x="154" y="254" width="112" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="210" y="268.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Batch (QR HMAC)</text>
+      <rect x="274" y="254" width="212" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="380" y="268.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">InventoryStock (+qty_available)</text>
+      <rect x="494" y="254" width="168" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="578" y="268.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">BatchEvent «Append-Only»</text>
+      <rect x="154" y="282" width="136" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="222" y="296.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">InventoryAdjustment</text>
+      <rect x="298" y="282" width="88" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="342" y="296.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">BatchRecall</text>
+      <rect x="394" y="282" width="124" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="456" y="296.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">BatchRecallImpact</text>
+      <rect x="24" y="368" width="452" height="136" rx="8" fill="#f7f8fa"/>
+      <rect x="24" y="368" width="452" height="136" rx="8" fill="#ffffff" stroke="#162436" stroke-width="1.2"/>
+      <rect x="25" y="369" width="450" height="38" rx="7" fill="#eef1f5"/>
+      <rect x="25" y="400" width="450" height="7" fill="#eef1f5"/>
+      <line x1="24" y1="407" x2="476" y2="407" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="38" y="386" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Cụm 4 · Nghiệp vụ Kho &amp; Kiểm kê (M1)</text>
+      <text x="38" y="401" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">models/operations.py &amp; floor_ops.py (14 bảng) · Hình 3.6</text>
+      <rect x="38" y="418" width="124" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="100" y="432.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">InboundOrder/Item</text>
+      <rect x="170" y="418" width="124" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="232" y="432.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">QualityInspection</text>
+      <rect x="302" y="418" width="132" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="368" y="432.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">OutboundOrder/Item</text>
+      <rect x="38" y="446" width="68" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="72" y="460.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">PickTask</text>
+      <rect x="114" y="446" width="132" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="180" y="460.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">StockTransfer/Item</text>
+      <rect x="254" y="446" width="156" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="332" y="460.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">CycleCountSession/Line</text>
+      <rect x="38" y="474" width="120" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="98" y="488.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">ScanVerification</text>
+      <rect x="512" y="368" width="344" height="136" rx="8" fill="#f7f8fa"/>
+      <rect x="512" y="368" width="344" height="136" rx="8" fill="#ffffff" stroke="#162436" stroke-width="1.2"/>
+      <rect x="513" y="369" width="342" height="38" rx="7" fill="#eef1f5"/>
+      <rect x="513" y="400" width="342" height="7" fill="#eef1f5"/>
+      <line x1="512" y1="407" x2="856" y2="407" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="526" y="386" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Cụm 5 · Cảnh báo, Tối ưu &amp; Kiểm toán</text>
+      <text x="526" y="401" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">models/intelligence.py (8 bảng Core)</text>
+      <rect x="526" y="418" width="120" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="586" y="432.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Alert / Delivery</text>
+      <rect x="654" y="418" width="112" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="710" y="432.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">OptimizationRun</text>
+      <rect x="526" y="446" width="156" height="22" rx="4" fill="rgba(20,83,136,0.12)" stroke="#145388" stroke-width="0.9"/>
+      <text x="604" y="460.5" fill="#145388" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">AuditLog «Append-Only»</text>
+      <rect x="690" y="446" width="100" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="740" y="460.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">SystemSetting</text>
+      <rect x="526" y="474" width="108" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="580" y="488.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">IdempotencyKey</text>
+      <rect x="642" y="474" width="112" height="22" rx="4" fill="#ffffff" stroke="#c2cbd6" stroke-width="0.9"/>
+      <text x="698" y="488.5" fill="#162436" font-size="10" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">RateLimitBucket</text>
+      <line x1="24" y1="518" x2="856" y2="518" stroke="rgba(22,36,54,0.12)" stroke-width="1"/>
+      <text x="24" y="538" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Tổng 46 bảng Lean Core trên 5 cụm (còn 30 bảng mở rộng Flagged thuộc procurement.py [7], workflows.py [9] và analytics.py [14] nêu tại Mục 4.2).</text>
+    </svg>
+  </div>
+</body>
+</html>

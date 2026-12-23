@@ -1,0 +1,246 @@
+@startuml 06_class_batch_inventory_ops
+' SmartWMS 3D — Sơ đồ Lớp Cụm 3 & 4: Lô, Sổ cái Tồn kho, Nghiệp vụ Nhập–QC–Xuất–Chuyển–Kiểm kê
+' Đối chiếu: backend/app/infrastructure/db/models/{batch_inventory,operations,floor_ops}.py
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "DejaVu Sans"
+
+class Batch {
+  +id: UUID <<PK>>
+  +batch_code: str <<UQ>>
+  +product_id: UUID <<FK>>
+  +supplier_id: UUID <<FK>>
+  +qr_token: str <<UQ>>
+  +manufactured_date: date?
+  +expiry_date: date?
+  +received_at: datetime
+  +unit_cost: Decimal
+  +initial_qty: Decimal
+  +qc_status: str
+  +status: str
+}
+
+class InventoryStock {
+  +id: UUID <<PK>>
+  +warehouse_id: UUID <<FK>>
+  +bin_id: UUID <<FK, UQ>>
+  +product_id: UUID <<FK>>
+  +batch_id: UUID <<FK, UQ>>
+  +qty_on_hand: Decimal
+  +qty_reserved: Decimal
+  +qty_quarantined: Decimal
+  +last_movement_at: datetime
+  --
+  +qty_available: Decimal <<property>>
+}
+
+class BatchEvent <<Append-Only>> {
+  +id: UUID <<PK>>
+  +sequence_no: int <<UQ>>
+  +batch_id: UUID <<FK>>
+  +event_type: str
+  +from_bin_id: UUID? <<FK>>
+  +to_bin_id: UUID? <<FK>>
+  +quantity_delta: Decimal
+  +reference_type: str
+  +reference_id: UUID?
+  +actor_id: UUID <<FK>>
+  +event_metadata: JSONB
+  +occurred_at: datetime
+}
+
+class InventoryAdjustment {
+  +id: UUID <<PK>>
+  +adjustment_code: str <<UQ>>
+  +warehouse_id: UUID <<FK>>
+  +bin_id: UUID <<FK>>
+  +batch_id: UUID <<FK>>
+  +adjustment_type: str
+  +system_qty: Decimal
+  +counted_qty: Decimal
+  +delta_qty: Decimal
+  +status: str
+  +requested_by: UUID <<FK>>
+  +approved_by: UUID? <<FK>>
+  +row_version: int
+}
+
+class BatchRecall {
+  +id: UUID <<PK>>
+  +recall_code: str <<UQ>>
+  +batch_id: UUID <<FK>>
+  +severity: str
+  +reason: str
+  +status: str
+  +initiated_by: UUID <<FK>>
+  +approved_by: UUID? <<FK>>
+  +row_version: int
+}
+
+class BatchRecallImpact {
+  +id: UUID <<PK>>
+  +recall_id: UUID <<FK>>
+  +impact_type: str
+  +reference_id: UUID
+  +bin_id: UUID? <<FK>>
+  +affected_qty: Decimal
+  +action_taken: str
+}
+
+class InboundOrder {
+  +id: UUID <<PK>>
+  +order_code: str <<UQ>>
+  +warehouse_id: UUID <<FK>>
+  +supplier_id: UUID <<FK>>
+  +status: str
+  +expected_date: date
+  +total_amount: Decimal
+  +row_version: int
+}
+
+class InboundOrderItem {
+  +id: UUID <<PK>>
+  +inbound_order_id: UUID <<FK>>
+  +product_id: UUID <<FK>>
+  +batch_id: UUID? <<FK>>
+  +target_bin_id: UUID? <<FK>>
+  +expected_qty: Decimal
+  +received_qty: Decimal
+  +accepted_qty: Decimal
+  +rejected_qty: Decimal
+  +verified_by_scan: bool
+}
+
+class QualityInspection {
+  +id: UUID <<PK>>
+  +inspection_code: str <<UQ>>
+  +batch_id: UUID <<FK>>
+  +warehouse_id: UUID <<FK>>
+  +reference_type: str
+  +inspected_qty: Decimal
+  +passed_qty: Decimal
+  +failed_qty: Decimal
+  +result: str
+  +inspector_id: UUID <<FK>>
+  +overridden_by: UUID? <<FK>>
+}
+
+class OutboundOrder {
+  +id: UUID <<PK>>
+  +order_code: str <<UQ>>
+  +warehouse_id: UUID <<FK>>
+  +sales_order_id: UUID? <<FK>>
+  +picking_strategy: str
+  +status: str
+  +dispatched_at: datetime?
+  +row_version: int
+}
+
+class OutboundOrderItem {
+  +id: UUID <<PK>>
+  +outbound_order_id: UUID <<FK>>
+  +product_id: UUID <<FK>>
+  +batch_id: UUID? <<FK>>
+  +requested_qty: Decimal
+  +allocated_qty: Decimal
+  +picked_qty: Decimal
+}
+
+class PickTask {
+  +id: UUID <<PK>>
+  +task_code: str <<UQ>>
+  +outbound_order_id: UUID <<FK>>
+  +outbound_item_id: UUID <<FK>>
+  +bin_id: UUID <<FK>>
+  +batch_id: UUID <<FK>>
+  +sequence_order: int
+  +qty_to_pick: Decimal
+  +qty_picked: Decimal
+  +status: str
+  +verified_by_scan: bool
+}
+
+class StockTransfer {
+  +id: UUID <<PK>>
+  +transfer_code: str <<UQ>>
+  +source_warehouse_id: UUID <<FK>>
+  +dest_warehouse_id: UUID <<FK>>
+  +transfer_type: str
+  +status: str
+  +row_version: int
+}
+
+class StockTransferItem {
+  +id: UUID <<PK>>
+  +transfer_id: UUID <<FK>>
+  +batch_id: UUID <<FK>>
+  +from_bin_id: UUID <<FK>>
+  +to_bin_id: UUID <<FK>>
+  +quantity: Decimal
+  +received_qty: Decimal
+  +verified_by_scan: bool
+}
+
+class CycleCountPlan {
+  +id: UUID <<PK>>
+  +plan_code: str <<UQ>>
+  +strategy: str
+  +blind_count: bool
+  +variance_tolerance_pct: Decimal
+}
+
+class CycleCountSession {
+  +id: UUID <<PK>>
+  +session_code: str <<UQ>>
+  +plan_id: UUID? <<FK>>
+  +status: str
+  +blind_count: bool
+  +freeze_bins: bool
+}
+
+class CycleCountLine {
+  +id: UUID <<PK>>
+  +session_id: UUID <<FK>>
+  +bin_id: UUID <<FK>>
+  +batch_id: UUID <<FK>>
+  +system_qty_snapshot: Decimal
+  +final_counted_qty: Decimal?
+  +variance_qty: Decimal?
+  +adjustment_id: UUID? <<FK>>
+  +status: str
+}
+
+class ScanVerification <<Append-Only>> {
+  +id: UUID <<PK>>
+  +operation_type: str
+  +scanned_code: str
+  +resolved_entity_type: str?
+  +match_result: str
+  +device_type: str
+}
+
+' Quan hệ Hợp thành Master–Detail (cascade="all, delete-orphan")
+InboundOrder "1" *-- "1..*" InboundOrderItem : items
+OutboundOrder "1" *-- "1..*" OutboundOrderItem : items
+OutboundOrder "1" *-- "0..*" PickTask : pick_tasks (cascade)
+OutboundOrderItem "1" -- "0..*" PickTask : outbound_item (CASCADE)
+StockTransfer "1" *-- "1..*" StockTransferItem : items
+BatchRecall "1" *-- "0..*" BatchRecallImpact : impacts
+CycleCountSession "1" *-- "0..*" CycleCountLine : lines
+
+' Quan hệ Liên kết nghiệp vụ
+Batch "1" -- "0..*" InventoryStock : stocks
+Batch "1" -- "0..*" BatchEvent : events
+Batch "1" -- "0..*" BatchRecall : recalls
+Batch "1" -- "0..*" QualityInspection
+Batch "0..1" -- "0..*" InboundOrderItem
+Batch "1" -- "0..*" PickTask
+Batch "1" -- "0..*" StockTransferItem
+Batch "1" -- "0..*" InventoryAdjustment
+Batch "1" -- "0..*" CycleCountLine
+
+CycleCountPlan "0..1" -- "0..*" CycleCountSession : plan
+CycleCountLine "0..1" --> "0..1" InventoryAdjustment : adjustment
+
+@enduml

@@ -1,0 +1,153 @@
+@startuml 01_use_case_overview
+' SmartWMS 3D — Sơ đồ Use Case Tổng thể (Trọng tâm Lean Core WMS & Ghi chú Flagged)
+' Đối chiếu: backend/scripts/seed_data.py (7 vai trò, 86 quyền), backend/app/api/v1/router.py
+
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam linetype polyline
+skinparam defaultFontName "DejaVu Sans"
+skinparam actorStyle awesome
+
+actor "Người dùng đã xác thực\n(7 vai trò RBAC)" as AuthUser
+actor "SUPER_ADMIN\n(Quản trị hệ thống)" as SA
+actor "WAREHOUSE_MANAGER\n(Quản lý kho)" as WM
+actor "INVENTORY_CONTROLLER\n(Kiểm soát tồn kho)" as IC
+actor "RECEIVING_STAFF\n(NV Nhập kho)" as RS
+actor "PICKING_DISPATCH_STAFF\n(NV Soạn & Xuất)" as PS
+actor "QC_INSPECTOR\n(NV Kiểm định QC)" as QC
+actor "VIEWER_AUDITOR\n(Kiểm toán / Xem)" as VA
+
+SA --|> AuthUser
+WM --|> AuthUser
+IC --|> AuthUser
+RS --|> AuthUser
+PS --|> AuthUser
+QC --|> AuthUser
+VA --|> AuthUser
+
+rectangle "Hệ thống SmartWMS 3D (Trọng tâm Lean Core WMS)" {
+
+  package "F1.1 — Quản trị Hệ thống & Phiên" {
+    usecase "UC-01: Đăng nhập, Refresh Rotation\n& Phân quyền RBAC" as UC01
+    usecase "UC-24: Quản trị User, Role,\nPhạm vi kho, Audit & Settings" as UC24
+    usecase "UC-26: Phiên đa thiết bị,\nRemember Me & Khôi phục MK" as UC26
+  }
+
+  package "F1.2 — Quản lý Danh mục & Kho 3D" {
+    usecase "UC-02: Quản lý Danh mục\n& Sản phẩm (SKU/ABC)" as UC02
+    usecase "UC-03: Quản lý Nhà cung cấp" as UC03
+    usecase "UC-04: Cấu hình Kho 4 cấp\n(Zone/Rack/Level/Bin) & 3D" as UC04
+  }
+
+  package "F1.3 — Lô, Tồn kho, Quét QR & Kiểm kê" {
+    usecase "UC-13: Quét QR & Truy xuất\nPhả hệ Lô 2 chiều" as UC13
+    usecase "UC-14: Thu hồi Lô 2 bước\n(Hold tức thời -> Duyệt -> Đóng)" as UC14
+    usecase "UC-15: Sổ cái Tồn kho &\nĐiều chỉnh (Maker-Checker)" as UC15
+    usecase "UC-25: Quét xác thực Hiện trường\n& Kiểm kê định kỳ (Cycle Count)" as UC25
+  }
+
+  package "F1.4 — Vận hành Kho (Core + Flagged)" {
+    usecase "UC-05: Tạo, Sửa, Duyệt & Hủy\nPhiếu Nhập kho" as UC05
+    usecase "UC-06: Tiếp nhận hàng,\nTạo Lô & Sinh mã QR HMAC" as UC06
+    usecase "UC-07: Kiểm định QC,\nĐạt một phần & Override" as UC07
+    usecase "UC-08: Xếp kệ (Split Putaway)\n& Kiểm tải 3 cấp" as UC08
+    usecase "UC-10: Tạo Phiếu Xuất, Duyệt\n& Cấp phát FEFO/FIFO" as UC10
+    usecase "UC-11: Thực thi Pick Tasks\n(Complete/Short-Pick) & Xuất kho" as UC11
+    usecase "UC-12: Điều chuyển kho 2 pha\n(Nội/Liên kho & Hao hụt)" as UC12
+    usecase "UC-09: Đơn Bán hàng\n[Flag: FEATURE_SALES_ORDERS]" as UC09 #F5F5F5
+    usecase "UC-27: Mua hàng PR/PO &\nScorecard [Flag: FEATURE_PROCUREMENT]" as UC27 #F5F5F5
+  }
+
+  package "F1.5 — 3D Digital Twin & Tối ưu hóa" {
+    usecase "UC-16: Quan sát & Tương tác\n3D Digital Twin (WS Realtime)" as UC16
+    usecase "UC-17: Tối ưu Slotting &\nÁp dụng thành Transfer" as UC17
+    usecase "UC-18..20: Lộ trình FEFO, Cân bằng\ntải & Dự báo [Flag: FEATURE_OPT_ADVANCED]" as UC18 #F5F5F5
+  }
+
+  package "F1.6 — Báo cáo, Cảnh báo & Mở rộng BI/BPM" {
+    usecase "UC-21: Dashboard Điều hành\n& KPIs thời gian thực" as UC21
+    usecase "UC-22: Xuất 6 Báo cáo\n(Excel OWASP / PDF UTF-8)" as UC22
+    usecase "UC-23: Quản lý & Xử lý\nCảnh báo Realtime" as UC23
+    usecase "UC-28: Approval/SLA/BI Analytics\n[Flag: WORKFLOWS & INTELLIGENCE]" as UC28 #F5F5F5
+  }
+}
+
+' Quan hệ chung cho cả 7 vai trò (đối chiếu seed_data.py ROLE_PERM_MAP)
+AuthUser --> UC01
+AuthUser --> UC26
+AuthUser --> UC13
+AuthUser --> UC16
+AuthUser --> UC21
+AuthUser --> UC23
+
+' Quan hệ chuyên biệt theo từng vai trò RBAC
+SA --> UC24
+SA --> UC02
+SA --> UC03
+SA --> UC04
+SA --> UC07
+SA --> UC14
+SA --> UC15
+SA --> UC28
+
+WM --> UC02
+WM --> UC03
+WM --> UC04
+WM --> UC05
+WM --> UC07
+WM --> UC10
+WM --> UC12
+WM --> UC14
+WM --> UC15
+WM --> UC17
+WM --> UC18
+WM --> UC22
+WM --> UC25
+WM --> UC09
+WM --> UC27
+WM --> UC28
+
+IC --> UC02
+IC --> UC05
+IC --> UC10
+IC --> UC12
+IC --> UC15
+IC --> UC17
+IC --> UC18
+IC --> UC22
+IC --> UC25
+IC --> UC09
+IC --> UC27
+
+RS --> UC05
+RS --> UC06
+RS --> UC08
+RS --> UC12
+RS --> UC25
+
+PS --> UC11
+PS --> UC12
+PS --> UC18
+PS --> UC25
+
+QC --> UC07
+QC --> UC14
+QC --> UC22
+
+VA --> UC22
+VA --> UC24
+
+' Quan hệ include / extend chuẩn UML (chiều mũi tên đúng quy ước)
+UC07 .> UC06 : <<extend>>\n[requires_qc = true]
+UC25 .> UC06 : <<extend>>\n[bật xác thực quét M1]
+UC14 .> UC23 : <<include>>\n[cảnh báo CRITICAL]
+UC17 .> UC12 : <<include>>\n[khi apply tạo Transfer]
+
+note bottom of UC09
+  Các ca sử dụng nền xám mặc định tắt ở chế độ Lean Core WMS
+  (7 Feature Flags = False trong core/feature_flags.py),
+  được trình bày chi tiết tại Mục 4.2 Điểm mở rộng.
+end note
+
+@enduml

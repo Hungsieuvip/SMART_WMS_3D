@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sơ đồ lớp Cụm 1: Định danh, RBAC, Phiên đa thiết bị &amp; CurrentUser</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f7f8fa;
+      --color-ink: #162436;
+      --color-muted: #42546a;
+      --color-accent: #145388;
+      --font-sans: 'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 960px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: 1.75rem;
+      font-weight: 400;
+      color: var(--color-ink);
+      margin-bottom: 1rem;
+    }
+    svg { width: 100%; min-width: 880px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Chương 3 · Sơ đồ lớp Cụm 1 · Định danh &amp; RBAC</p>
+    <h1>Sơ đồ lớp Cụm 1: Định danh, RBAC, Phiên đa thiết bị &amp; CurrentUser</h1>
+    <svg viewBox="0 0 880 656" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="04_class_identity_rbac-title 04_class_identity_rbac-desc">
+      <title id="04_class_identity_rbac-title">Sơ đồ lớp Cụm 1: Định danh, RBAC, Phiên đa thiết bị &amp; CurrentUser</title>
+      <desc id="04_class_identity_rbac-desc">Cấu trúc lớp của models/identity.py gồm User, Role, Permission, UserWarehouse, UserSession, RefreshToken xoay vòng và đối tượng runtime CurrentUser/LogoutContext.</desc>
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#42546a"/>
+      </marker>
+      <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#145388"/>
+      </marker>
+      <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#0f766e"/>
+      </marker>
+      <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#9f1239"/>
+      </marker>
+      <marker id="arrow-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-triangle-accent" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#145388" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle-link" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#0f766e" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-diamond-filled" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#162436"/>
+      </marker>
+      <marker id="uml-diamond-hollow" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#145388" stroke-width="1.1"/>
+      </marker>
+    </defs>
+      <rect width="100%" height="100%" fill="#f7f8fa"/>
+      <rect x="20" y="12" width="840" height="24" rx="4" fill="#eef1f5" stroke="rgba(22,36,54,0.12)" stroke-width="0.8"/>
+      <text x="440" y="28" fill="#42546a" font-size="9.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Lưu ý: 10 thực thể ORM kế thừa Base + Mixins (Hình 4.1); quan hệ hợp thành (◆) dùng cascade="all, delete-orphan".</text>
+      <line x1="112" y1="148" x2="112" y2="212" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      <path d="M 200,108 L 216,108 Q 224,108 224,116 L 224,400 Q 224,408 216,408 L 200,408" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <line x1="112" y1="460" x2="112" y2="492" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      <path d="M 276,160 L 256,160 Q 248,160 248,168 L 248,252 Q 248,260 240,260 L 200,260" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <line x1="404" y1="196" x2="404" y2="256" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <path d="M 536,176 L 548,176 Q 556,176 556,184 L 556,444 Q 556,452 548,452 L 536,452" fill="none" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <line x1="536" y1="96" x2="616" y2="96" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <path d="M 536,124 L 580,124 Q 588,124 588,132 L 588,240 Q 588,248 596,248 L 616,248" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <path d="M 536,148 L 564,148 Q 572,148 572,156 L 572,400 Q 572,408 580,408 L 616,408" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <line x1="736" y1="164" x2="736" y2="212" fill="none" stroke="#162436" stroke-width="1.1" marker-start="url(#uml-diamond-hollow)"/>
+      <path d="M 856,248 L 868,248 Q 872,248 872,252 L 872,280 Q 872,284 868,284 L 856,284" fill="none" stroke="#42546a" stroke-width="1.1" marker-end="url(#uml-open)"/>
+      <line x1="616" y1="528" x2="536" y2="528" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <rect x="80" y="168" width="60" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="110" y="179" fill="#162436" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">1 : 0..*</text>
+      <rect x="232" y="204" width="36" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="250" y="215" fill="#162436" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">0..*</text>
+      <rect x="376" y="216" width="60" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="406" y="227" fill="#162436" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">1 : 0..*</text>
+      <rect x="544" y="72" width="60" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="574" y="83" fill="#162436" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">1 : 0..*</text>
+      <rect x="696" y="180" width="76" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="734" y="191" fill="#162436" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">0..1 : 0..*</text>
+      <rect x="544" y="504" width="68" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="578" y="515" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">0..1 actor</text>
+      <rect x="560" y="320" width="40" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="580" y="331" fill="#0f766e" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">build</text>
+      <rect x="24" y="56" width="176" height="92" rx="6" fill="#f7f8fa"/>
+      <rect x="24" y="56" width="176" height="92" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="25" y="57" width="174" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="25" y="80" width="174" height="6" fill="#eef1f5"/>
+      <line x1="24" y1="86" x2="200" y2="86" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="112" y="76" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Role</text>
+      <text x="36" y="102" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ code: str «UQ»</text>
+      <text x="36" y="118" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ name: str</text>
+      <text x="36" y="134" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ is_system: bool</text>
+      <rect x="24" y="212" width="176" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="24" y="212" width="176" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="25" y="213" width="174" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="25" y="250" width="174" height="6" fill="#eef1f5"/>
+      <line x1="24" y1="256" x2="200" y2="256" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="112" y="228" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Associative»</text>
+      <text x="112" y="246" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">UserRole</text>
+      <text x="36" y="272" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ user_id: UUID «FK»</text>
+      <text x="36" y="288" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ role_id: UUID «FK»</text>
+      <text x="36" y="304" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ assigned_by: UUID?</text>
+      <rect x="24" y="356" width="176" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="24" y="356" width="176" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="25" y="357" width="174" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="25" y="394" width="174" height="6" fill="#eef1f5"/>
+      <line x1="24" y1="400" x2="200" y2="400" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="112" y="372" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Associative»</text>
+      <text x="112" y="390" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">RolePermission</text>
+      <text x="36" y="416" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ role_id: UUID «FK»</text>
+      <text x="36" y="432" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ permission_id: FK</text>
+      <text x="36" y="448" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ granted_at: dt</text>
+      <rect x="24" y="492" width="176" height="92" rx="6" fill="#f7f8fa"/>
+      <rect x="24" y="492" width="176" height="92" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="25" y="493" width="174" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="25" y="516" width="174" height="6" fill="#eef1f5"/>
+      <line x1="24" y1="522" x2="200" y2="522" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="112" y="512" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Permission</text>
+      <text x="36" y="538" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ code: str «UQ»</text>
+      <text x="36" y="554" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ module_id: str</text>
+      <text x="36" y="570" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ action: str</text>
+      <rect x="276" y="56" width="260" height="140" rx="6" fill="#f7f8fa"/>
+      <rect x="276" y="56" width="260" height="140" rx="6" fill="rgba(20,83,136,0.04)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="277" y="57" width="258" height="29" rx="5" fill="rgba(20,83,136,0.12)"/>
+      <rect x="277" y="80" width="258" height="6" fill="rgba(20,83,136,0.12)"/>
+      <line x1="276" y1="86" x2="536" y2="86" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <text x="406" y="76" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">User</text>
+      <text x="288" y="102" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ username: str «UQ»</text>
+      <text x="288" y="118" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ email: str «UQ»</text>
+      <text x="288" y="134" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ password_hash: str</text>
+      <text x="288" y="150" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ token_version: int</text>
+      <text x="288" y="166" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ is_active: bool</text>
+      <text x="288" y="182" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ must_change_password: bool</text>
+      <rect x="276" y="256" width="260" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="276" y="256" width="260" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="277" y="257" width="258" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="277" y="294" width="258" height="6" fill="#eef1f5"/>
+      <line x1="276" y1="300" x2="536" y2="300" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="406" y="272" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Associative · Scope»</text>
+      <text x="406" y="290" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">UserWarehouse</text>
+      <text x="288" y="316" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ user_id: UUID «PK,FK»</text>
+      <text x="288" y="332" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ warehouse_id: UUID «PK,FK»</text>
+      <text x="288" y="348" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ assigned_by: UUID?</text>
+      <rect x="276" y="396" width="260" height="164" rx="6" fill="#f7f8fa"/>
+      <rect x="276" y="396" width="260" height="164" rx="6" fill="rgba(15,118,110,0.04)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="277" y="397" width="258" height="43" rx="5" fill="rgba(15,118,110,0.08)"/>
+      <rect x="277" y="434" width="258" height="6" fill="rgba(15,118,110,0.08)"/>
+      <line x1="276" y1="440" x2="536" y2="440" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <text x="406" y="412" fill="#0f766e" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«dataclass(slots=True)»</text>
+      <text x="406" y="430" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">CurrentUser</text>
+      <text x="288" y="456" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ roles: list[str]</text>
+      <text x="288" y="472" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ permissions: set[str]</text>
+      <text x="288" y="488" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ warehouse_ids: set[UUID]</text>
+      <line x1="276" y1="500" x2="536" y2="500" stroke="rgba(15,118,110,0.45)" stroke-width="0.9"/>
+      <text x="288" y="516" fill="#42546a" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ primary_role: str «prop»</text>
+      <text x="288" y="532" fill="#42546a" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ is_super_admin: bool «prop»</text>
+      <text x="288" y="548" fill="#42546a" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ has_global_warehouse_scope</text>
+      <rect x="616" y="56" width="240" height="108" rx="6" fill="#f7f8fa"/>
+      <rect x="616" y="56" width="240" height="108" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="617" y="57" width="238" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="617" y="80" width="238" height="6" fill="#eef1f5"/>
+      <line x1="616" y1="86" x2="856" y2="86" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="736" y="76" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">UserSession</text>
+      <text x="628" y="102" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ device_label: str?</text>
+      <text x="628" y="118" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ remember_me: bool</text>
+      <text x="628" y="134" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ expires_at: datetime</text>
+      <text x="628" y="150" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ revoked_at: datetime?</text>
+      <rect x="616" y="212" width="240" height="108" rx="6" fill="#f7f8fa"/>
+      <rect x="616" y="212" width="240" height="108" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="617" y="213" width="238" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="617" y="236" width="238" height="6" fill="#eef1f5"/>
+      <line x1="616" y1="242" x2="856" y2="242" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="736" y="232" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">RefreshToken</text>
+      <text x="628" y="258" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ token_hash: str «UQ»</text>
+      <text x="628" y="274" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ family_id: UUID</text>
+      <text x="628" y="290" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ replaced_by_id: UUID?</text>
+      <text x="628" y="306" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ revoked_at: datetime?</text>
+      <rect x="616" y="360" width="240" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="616" y="360" width="240" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="617" y="361" width="238" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="617" y="398" width="238" height="6" fill="#eef1f5"/>
+      <line x1="616" y1="404" x2="856" y2="404" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="736" y="376" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«2 bảng bảo mật M4»</text>
+      <text x="736" y="394" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">PasswordReset / History</text>
+      <text x="628" y="420" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ token_hash / pwd_hash</text>
+      <text x="628" y="436" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ expires_at / used_at</text>
+      <text x="628" y="452" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ requested_ip: str?</text>
+      <rect x="616" y="488" width="240" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="616" y="488" width="240" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="617" y="489" width="238" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="617" y="526" width="238" height="6" fill="#eef1f5"/>
+      <line x1="616" y1="532" x2="856" y2="532" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="736" y="504" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«dataclass(slots=True)»</text>
+      <text x="736" y="522" fill="#162436" font-size="13" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">LogoutContext</text>
+      <text x="628" y="548" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ actor: CurrentUser?</text>
+      <text x="628" y="564" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ session_id: UUID?</text>
+      <text x="628" y="580" fill="#162436" font-size="10.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ cookie_refresh_token</text>
+      <line x1="28" y1="608" x2="852" y2="608" stroke="rgba(22,36,54,0.12)" stroke-width="1"/>
+      <text x="28" y="624" fill="#42546a" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.14em">CHÚ GIẢI QUAN HỆ UML</text>
+      <line x1="28" y1="638" x2="54" y2="638" stroke="#162436" stroke-width="1.2" marker-end="url(#uml-triangle)"/>
+      <text x="60" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kế thừa (extends)</text>
+      <line x1="165" y1="638" x2="191" y2="638" stroke="#145388" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#uml-triangle-accent)"/>
+      <text x="197" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hiện thực (ABC)</text>
+      <line x1="302" y1="638" x2="328" y2="638" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <text x="334" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hợp thành (owns)</text>
+      <line x1="439" y1="638" x2="465" y2="638" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <text x="471" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kết tập (has)</text>
+      <line x1="576" y1="638" x2="602" y2="638" stroke="#42546a" stroke-width="1.2" marker-end="url(#uml-open)"/>
+      <text x="608" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Liên kết (assoc)</text>
+      <line x1="713" y1="638" x2="739" y2="638" stroke="#42546a" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <text x="745" y="642" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Phụ thuộc (uses)</text>
+    </svg>
+  </div>
+</body>
+</html>

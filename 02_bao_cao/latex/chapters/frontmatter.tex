@@ -1,0 +1,75 @@
+% ==================== TRANG BÌA ====================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{center}
+    {\large\bfseries ĐẠI HỌC BÁCH KHOA HÀ NỘI}\\[0.3em]
+    {\large\bfseries KHOA TOÁN -- TIN}\\[0.5em]
+    \rule{0.42\textwidth}{0.8pt}
+
+    \vspace{2.6cm}
+
+    {\LARGE\bfseries BÁO CÁO BÀI TẬP LỚN}\\[0.8em]
+    {\Large\bfseries HỌC PHẦN: LẬP TRÌNH HƯỚNG ĐỐI TƯỢNG (MI4090)}
+
+    \vspace{1.8cm}
+
+    {\large\bfseries ĐỀ TÀI:}\\[0.8em]
+    \fbox{%
+      \begin{minipage}{0.88\textwidth}
+        \centering
+        \vspace{0.6cm}
+        {\LARGE\bfseries HỆ THỐNG QUẢN LÝ KHO HÀNG THÔNG MINH}\\
+        \vspace{0.35cm}
+        {\Large\bfseries TRUY XUẤT NGUỒN GỐC THEO LÔ \& BẢN SAO SỐ 3D}\\
+        \vspace{0.2cm}
+        {\large\bfseries (SmartWMS 3D)}
+        \vspace{0.6cm}
+      \end{minipage}%
+    }
+
+    \vspace{2.2cm}
+
+    \begin{tabular}{@{}ll@{}}
+      \textbf{Giảng viên hướng dẫn:} & Trần Ngọc Thăng \\[0.45em]
+      \textbf{Mã lớp / Mã nhóm:}     & 174374 -- Nhóm 22 \\[0.45em]
+      \textbf{Sinh viên thực hiện:}  & Phan Mạnh Hùng -- MSSV: 202418908 \\[0.25em]
+                                     & Phan Tiến Hưng -- MSSV: 202418912 \\
+    \end{tabular}
+
+    \vfill
+
+    {\large Hà Nội, Tháng 12/2026}
+  \end{center}
+\end{titlepage}
+
+% ==================== MỤC LỤC, DANH MỤC HÌNH, DANH MỤC BẢNG (i, ii) ====================
+\clearpage
+\pagenumbering{roman}
+\setcounter{page}{1}
+
+\tableofcontents
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Danh mục hình}
+\listoffigures
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Danh mục bảng}
+\listoftables
+
+% ==================== LỜI MỞ ĐẦU (iii) ====================
+\clearpage
+\phantomsection
+\chapter*{Lời mở đầu}
+\addcontentsline{toc}{chapter}{Lời mở đầu}
+\markboth{Lời mở đầu}{Lời mở đầu}
+
+Trong chuỗi cung ứng hiện đại, kho hàng không còn đơn thuần là nơi lưu trữ hàng hóa thụ động mà đã trở thành trung tâm điều phối dòng chảy vật tư, bảo đảm chất lượng sản phẩm theo lô (lot/batch), tuân thủ nguyên tắc xuất kho ưu tiên hạn sử dụng (FEFO -- \textit{First Expired, First Out}) và đáp ứng khả năng truy xuất nguồn gốc tức thời khi xảy ra sự cố thu hồi. Tuy nhiên, nhiều hệ thống quản lý kho truyền thống vẫn phụ thuộc vào bảng tính rời rạc hoặc phần mềm sổ cái đơn chiều, thiếu kiểm soát tải trọng đa cấp tại vị trí lưu trữ, khó phát hiện sai lệch giữa tồn kho sổ sách và không gian vật lý thực tế, cũng như thiếu cơ chế phong tỏa đồng bộ khi nhiều nhân viên vận hành đồng thời.
+
+Xuất phát từ bài toán thực tiễn đó và yêu cầu rèn luyện tư duy phân tích, thiết kế, lập trình hướng đối tượng của học phần \textbf{Lập trình hướng đối tượng (MI4090)} tại Khoa Toán -- Tin, Đại học Bách khoa Hà Nội, nhóm chúng em đã nghiên cứu và xây dựng đề tài \textbf{``Hệ thống Quản lý Kho Hàng Thông minh, Truy xuất Nguồn gốc Theo Lô và Bản sao số 3D (SmartWMS 3D)''}. Hệ thống kết hợp kiến trúc web phân tầng hiện đại (FastAPI, SQLAlchemy 2.0 Async, PostgreSQL 16, React 18, TypeScript và Three.js) nhằm số hóa khép kín chu trình vận hành kho từ tiếp nhận, kiểm định chất lượng (QC), xếp kệ (Putaway), cấp phát FEFO/FIFO, soạn hàng (Pick Task), điều chuyển hai pha, kiểm kê định kỳ, thu hồi lô hai bước đến trực quan hóa không gian kho ba chiều theo thời gian thực qua WebSocket và PostgreSQL \texttt{LISTEN/NOTIFY}.
+
+Báo cáo này trình bày trung thực toàn bộ quá trình phân tích yêu cầu, thiết kế hướng đối tượng, đối chiếu bốn đặc trưng OOP và các mẫu thiết kế thực tế hiện diện trong mã nguồn, cùng các đánh giá khách quan về ưu điểm lẫn hạn chế mở rộng của kiến trúc hiện tại. Trọng tâm của báo cáo tập trung vào phân hệ cốt lõi \textbf{Lean Core WMS} (cấu hình mặc định với 7 cờ tính năng ở trạng thái tắt), đồng thời tổng hợp đầy đủ các phân hệ mở rộng mức doanh nghiệp (Mua hàng PR/PO, Đơn bán hàng, Quy trình phê duyệt/SLA và Kho dữ liệu BI) như một phần của thiết kế điểm mở rộng.
+
+Nhóm chúng em xin gửi lời cảm ơn chân thành đến giảng viên hướng dẫn \textbf{Trần Ngọc Thăng} đã tận tình định hướng, góp ý về kiến trúc phần mềm, kiểm thử và phương pháp trình bày học thuật trong suốt quá trình thực hiện bài tập lớn. Do giới hạn về thời gian và kinh nghiệm thực tế, hệ thống và báo cáo không tránh khỏi những hạn chế nhất định; nhóm rất mong nhận được những ý kiến đóng góp quý báu từ thầy và hội đồng chấm bài để tiếp tục hoàn thiện.

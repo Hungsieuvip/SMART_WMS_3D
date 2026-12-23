@@ -1,0 +1,68 @@
+@startuml 10_seq_batch_recall_2step
+' SmartWMS 3D — Sequence Diagram: Quy trình Thu hồi Lô 2 bước (Immediate Hold -> Maker-Checker Approve -> Close)
+' Đối chiếu: batch_inventory.py, batch_inventory_service.py (L725, L852, L1039),
+'            api/dependencies/auth.py (L281), connection_manager.py (L187, L253)
+
+autonumber
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam maxMessageSize 200
+
+actor "QC_INSPECTOR\n(Maker)" as QC
+actor "WAREHOUSE_MANAGER /\nSUPER_ADMIN (Checker)" as WM
+participant "batch_inventory.py\n(FastAPI Router)" as Router
+participant "batch_inventory_service.py\n& auth.py" as Svc
+database "PostgreSQL 16\n(AsyncSession UoW)" as DB
+participant "ws_manager\n(ConnectionManager)" as WS
+
+== Bước 1: Khởi tạo Thu hồi & Phong tỏa Tức thời (Immediate Hold — BR-11) ==
+QC -> Router : POST /api/v1/traceability/recalls\n[require_permissions("recall:initiate")]
+Router -> Svc : initiate_batch_recall(session, actor, batch_id, severity, reason)
+Svc -> DB : SELECT Batch FOR UPDATE\n+ enforce_batch_warehouse_scope()
+Svc -> DB : INSERT BatchRecall(status="OPEN", initiated_by=actor.id)
+Svc -> DB : SELECT PickTask WHERE batch_id AND status IN ('PENDING','IN_PROGRESS')\nORDER BY id ASC FOR UPDATE
+Svc -> DB : SELECT InventoryStock WHERE batch_id AND qty_on_hand > 0\nORDER BY (bin_id ASC, batch_id ASC) FOR UPDATE
+
+opt Tồn tại PickTask đang mở chưa nhặt xong
+  Svc -> DB : Hủy PickTask.status = "CANCELLED"\nvà hoàn stk.qty_reserved -= (qty_to_pick - qty_picked)
+end
+
+Svc -> DB : Với mỗi InventoryStock có qty_available > 0:\nChuyển 100% sang stk.qty_quarantined += avail\nINSERT BatchEvent("RECALL_HOLD")
+Svc -> DB : append_audit_log("RECALL_INITIATE") + COMMIT
+Svc -> WS : broadcast_warehouse(wh_id, "BATCH_RECALL_HOLD", ...)
+Router --> QC : 201 Created {recall_code, status: "OPEN", held_qty, cancelled_pick_tasks}
+
+== Bước 2: Phê duyệt Chính thức, Dựng Đồ thị Ảnh hưởng & Cảnh báo (BR-11, BR-15) ==
+WM -> Router : POST /api/v1/traceability/recalls/{id}/approve\n[require_permissions("recall:approve")]
+Router -> Svc : approve_batch_recall(session, actor, recall_id)
+Svc -> DB : SELECT BatchRecall FOR UPDATE\n+ enforce_batch_warehouse_scope()
+
+alt recall.status != "OPEN"
+  Svc --x Router : raise InvalidStateTransitionException (409)
+  Router --x WM : 409 INVALID_STATE_TRANSITION
+else recall.status == "OPEN"
+  Svc -> DB : enforce_maker_checker(session, actor, maker_id=recall.initiated_by)
+  alt actor.id == recall.initiated_by và không phải SUPER_ADMIN khẩn cấp
+    Svc --x Router : raise MakerCheckerViolationException\n(403 MAKER_CHECKER_VIOLATION)
+    Router --x WM : 403 JSON Error Envelope (Rollback)
+  else Hợp lệ (Checker độc lập hoặc SUPER_ADMIN Emergency)
+    Svc -> DB : SELECT Batch FOR UPDATE -> Batch.status = "RECALLED"\nBatchRecall.status = "CONTAINED", approved_by = actor.id
+    Svc -> DB : Quét & ghi bảng BatchRecallImpact cho:\n1) BIN_STOCK (QUARANTINED)\n2) OUTBOUND_ORDER qua PickTask & OutboundOrderItem (CUSTOMER_NOTIFIED)\n3) TRANSFER trạng thái APPROVED/IN_TRANSIT (TRANSFER_HOLD)
+    Svc -> DB : INSERT BatchEvent("RECALLED")
+    Svc -> DB : upsert_active_alert(alert_type="RECALL", severity="CRITICAL",\ntarget_role_code="WAREHOUSE_MANAGER") [BR-18 dedup]
+    Svc -> DB : append_audit_log("RECALL_APPROVE" / "RECALL_EMERGENCY_APPROVE") + COMMIT
+    Svc -> WS : broadcast_warehouse(wh_id, "BATCH_RECALLED", ...)\n[3D Twin tô đỏ đậm / Crimson Highlight các Bin chứa lô]
+    Svc -> WS : broadcast_alert(recall_alert_payload)
+    Router --> WM : 200 OK {status: "CONTAINED", batch_status: "RECALLED", impacts_count}
+  end
+end
+
+== Bước 3: Đóng Hồ sơ Thu hồi sau khi Xử lý xong ==
+opt Hoàn tất thu hồi & tiêu hủy / trả nhà cung cấp
+  WM -> Router : POST /api/v1/traceability/recalls/{id}/close\n[require_permissions("recall:close")]
+  Router -> Svc : close_batch_recall(session, actor, recall_id)
+  Svc -> DB : Kiểm tra status IN ('IN_PROGRESS','CONTAINED')\n-> BatchRecall.status = "CLOSED", closed_at = now\n+ append_audit_log("RECALL_CLOSE") + COMMIT
+  Router --> WM : 200 OK {status: "CLOSED", closed_at}
+end
+
+@enduml

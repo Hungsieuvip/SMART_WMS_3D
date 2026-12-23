@@ -1,0 +1,84 @@
+@startuml 02_system_architecture
+' SmartWMS 3D — Kiến trúc Hệ thống 4 tầng & Hạ tầng Triển khai Docker Compose
+' Đối chiếu: docker-compose.yml, backend/app/main.py, backend/app/worker.py, frontend/nginx.conf
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName "DejaVu Sans"
+skinparam packageStyle folder
+
+actor "Người dùng cuối\n(7 vai trò RBAC)" as User
+
+node "Trình duyệt Web (Client SPA)" {
+  component "React 18 + TypeScript\n29 Pages (*Page.tsx)\nAuthContext / FeatureRoute" as SPA
+  component "3D Digital Twin Engine\nThree.js + @react-three/fiber\nInstancedBinsMesh" as ThreeJS
+  component "API & Realtime Client\nhttpClient.ts + TanStack Query\nBroadcastChannel + WS Hooks" as ApiClient
+  SPA --> ThreeJS
+  SPA --> ApiClient
+}
+
+node "Docker Network (docker-compose.yml)" {
+
+  component "frontend (Nginx 3000:80)\nReverse Proxy /api/v1 & /ws\nStatic SPA Bundle" as Nginx
+
+  node "backend (FastAPI + Uvicorn, 2 workers, :8000)" {
+    package "Tầng 1: API & Transport (app/api/)" {
+      component "main.py: create_app()\nCORS + Security Headers\n/metrics (Prometheus)" as MainApp
+      component "api/v1/router.py\nbuild_api_router(settings)\n15 Routers + 7 Feature Flags" as Routers
+      component "api/dependencies/auth.py\nZero-Trust JWT + RBAC\nWarehouse Scope + Maker-Checker" as AuthDep
+      component "api/ws.py\n/ws/warehouse/{id}\n/ws/alerts, /ws/optimization/{id}" as WsApi
+    }
+
+    package "Tầng 2: Application Services (app/application/services/)" {
+      component "15 Functional Service Modules (16.718 dòng)\nauth, user_rbac, master, warehouse,\nbatch_inventory, operations, scan, cycle_count,\noptimization, procurement, workflow, bi,\ninventory_intelligence, analytics_etl, audit_helper" as Services
+    }
+
+    package "Tầng 3: Domain Layer (app/domain/)" {
+      component "domain/exceptions.py\n12 lớp kế thừa AppException" as DomainExc
+      component "domain/solvers/\noptimization_solvers.py (1.021L)\ninventory_intelligence_solvers.py (695L)\n(13 Frozen Dataclasses, 0 DB/HTTP)" as Solvers
+    }
+
+    package "Tầng 4: Infrastructure & Core (app/infrastructure/ & app/core/)" {
+      component "SQLAlchemy 2.0 Async ORM\nBase + Mixins + 76 ORM Entities\nAsyncSession (Unit of Work)" as ORM
+      component "ConnectionManager\nPG LISTEN/NOTIFY (wms_events)\nscene_sequence monotonic" as WsMgr
+      component "Security & Utilities\nArgon2id, PyJWT, HMAC QR,\nExporters (Excel/PDF), EmailSink,\nSettingsTTLCache, RateLimiter" as InfraUtils
+    }
+
+    MainApp --> Routers
+    MainApp --> WsApi
+    Routers --> AuthDep
+    Routers --> Services
+    Routers ..> ORM : "5/15 router truy vấn\ntrực tiếp (vd: intelligence.py)"
+    Services --> DomainExc
+    Services --> Solvers
+    Services --> ORM
+    Services --> WsMgr
+    Services --> InfraUtils
+    WsApi --> WsMgr
+    WsApi --> AuthDep
+  }
+
+  node "wms_worker (app/worker.py)" {
+    component "Background Worker\nChu kỳ WORKER_INTERVAL_SECONDS (900s)\nAuto-Expire (BR-10), ELT, DQ, SLA" as Worker
+  }
+
+  node "One-shot Ops Containers" {
+    component "db-migrate / db-init\nAlembic 6 Migrations\n+ seed_data.py (5.675 dòng)" as Migrator
+  }
+
+  database "postgres (PostgreSQL 16-alpine 5433:5432)" as PG {
+    folder "Schema public (65 bảng)" as PublicDB
+    folder "Schema analytics (11 bảng)" as AnalyticsDB
+    component "Toàn vẹn mức CSDL\n158 FK | 185 Check | 46 Unique\n34 Triggers | Advisory Locks\nLISTEN/NOTIFY (wms_events)" as DBGuards
+  }
+}
+
+User --> SPA : HTTPS / HTTP
+ApiClient --> Nginx : REST /api/v1/*\nWebSocket /ws/*
+Nginx --> MainApp : proxy_pass :8000
+ORM --> PG : asyncpg (pool)
+WsMgr <--> PG : LISTEN / NOTIFY\nchannel: wms_events
+Worker --> PG : Auto-Expire / ELT / DQ
+Migrator --> PG : alembic upgrade head\n& seed_data.py
+
+@enduml

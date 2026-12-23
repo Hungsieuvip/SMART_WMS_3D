@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mẫu GoF Strategy + Open/Closed Registry (Phân bổ &amp; Xuất Báo cáo)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f7f8fa;
+      --color-ink: #162436;
+      --color-muted: #42546a;
+      --color-accent: #145388;
+      --font-sans: 'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 960px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: 1.75rem;
+      font-weight: 400;
+      color: var(--color-ink);
+      margin-bottom: 1rem;
+    }
+    svg { width: 100%; min-width: 880px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Chương 4 · Mẫu thiết kế GoF · Strategy + Open/Closed Registry</p>
+    <h1>Mẫu GoF Strategy + Open/Closed Registry (Phân bổ &amp; Xuất Báo cáo)</h1>
+    <svg viewBox="0 0 880 576" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="15_pattern_strategy_ocp-title 15_pattern_strategy_ocp-desc">
+      <title id="15_pattern_strategy_ocp-title">Mẫu GoF Strategy + Open/Closed Registry (Phân bổ &amp; Xuất Báo cáo)</title>
+      <desc id="15_pattern_strategy_ocp-desc">Hai họ mẫu GoF Strategy kết hợp Registry đạt nguyên lý Đóng/Mở (OCP): AllocationStrategy (FEFO/FIFO) trong optimization_solvers.py và ReportExportStrategy (Excel/PDF) trong exporters.py.</desc>
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#42546a"/>
+      </marker>
+      <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#145388"/>
+      </marker>
+      <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#0f766e"/>
+      </marker>
+      <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#9f1239"/>
+      </marker>
+      <marker id="arrow-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-triangle-accent" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#145388" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle-link" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#0f766e" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-diamond-filled" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#162436"/>
+      </marker>
+      <marker id="uml-diamond-hollow" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#145388" stroke-width="1.1"/>
+      </marker>
+    </defs>
+      <rect width="100%" height="100%" fill="#f7f8fa"/>
+      <rect x="20" y="12" width="412" height="504" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <rect x="32" y="18" width="388" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="30" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">A. PHÂN BỔ XUẤT KHO (optimization_solvers.py · L42–132)</text>
+      <rect x="448" y="12" width="412" height="504" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <rect x="460" y="18" width="352" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="468" y="30" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">B. XUẤT BÁO CÁO ĐA HÌNH (exporters.py · L181–264)</text>
+      <rect x="36" y="476" width="380" height="28" rx="4" fill="#e6ebf2" stroke="#145388" stroke-width="0.9" stroke-dasharray="4,3"/>
+      <text x="226" y="494" fill="#145388" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">OCP mở rộng: + CustomLifoStrategy → register() (0 sửa code cũ)</text>
+      <rect x="464" y="476" width="380" height="28" rx="4" fill="#e6ebf2" stroke="#0f766e" stroke-width="0.9" stroke-dasharray="4,3"/>
+      <text x="654" y="494" fill="#0f766e" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">OCP mở rộng: + CustomCsvStrategy → register() (0 sửa router)</text>
+      <line x1="226" y1="176" x2="226" y2="212" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <line x1="128" y1="368" x2="128" y2="316" fill="none" stroke="#145388" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#uml-triangle-accent)"/>
+      <line x1="324" y1="368" x2="324" y2="316" fill="none" stroke="#145388" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#uml-triangle-accent)"/>
+      <line x1="654" y1="176" x2="654" y2="212" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <line x1="556" y1="368" x2="556" y2="300" fill="none" stroke="#0f766e" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#uml-triangle-link)"/>
+      <line x1="752" y1="368" x2="752" y2="300" fill="none" stroke="#0f766e" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#uml-triangle-link)"/>
+      <rect x="236" y="188" width="120" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="296" y="199" fill="#162436" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">1 : 1..* strategies</text>
+      <rect x="664" y="188" width="120" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="724" y="199" fill="#162436" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">1 : 1..* strategies</text>
+      <rect x="36" y="44" width="380" height="132" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="44" width="380" height="132" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="37" y="45" width="378" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="37" y="82" width="378" height="6" fill="#eef1f5"/>
+      <line x1="36" y1="88" x2="416" y2="88" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="226" y="60" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Registry / Context · DEFAULT_ALLOCATION_REGISTRY»</text>
+      <text x="226" y="78" fill="#162436" font-size="11.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">AllocationStrategyRegistry</text>
+      <text x="48" y="104" fill="#162436" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _strategies: dict[str, AllocationStrategy]</text>
+      <line x1="36" y1="116" x2="416" y2="116" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="48" y="132" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ register(strategy: AllocationStrategy): None</text>
+      <text x="48" y="148" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ get(code: str): AllocationStrategy</text>
+      <text x="48" y="164" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ supported_codes: tuple[str, ...]</text>
+      <rect x="36" y="212" width="380" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="212" width="380" height="104" rx="6" fill="rgba(20,83,136,0.04)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="37" y="213" width="378" height="43" rx="5" fill="rgba(20,83,136,0.12)"/>
+      <rect x="37" y="250" width="378" height="6" fill="rgba(20,83,136,0.12)"/>
+      <line x1="36" y1="256" x2="416" y2="256" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <text x="226" y="228" fill="#145388" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«ABC · GoF Strategy»</text>
+      <text x="226" y="246" fill="#162436" font-size="12" font-weight="600" font-style="italic" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">AllocationStrategy</text>
+      <text x="48" y="272" fill="#145388" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ {abstract} code: str «property»</text>
+      <text x="48" y="288" fill="#145388" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ {abstract} sort_key(cand: AllocationCandidate): tuple</text>
+      <text x="48" y="304" fill="#145388" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ order(candidates): list[AllocationCandidate]</text>
+      <rect x="36" y="368" width="184" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="368" width="184" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="37" y="369" width="182" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="37" y="392" width="182" height="6" fill="#eef1f5"/>
+      <line x1="36" y1="398" x2="220" y2="398" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="128" y="388" fill="#162436" font-size="10.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">FefoAllocationStrategy</text>
+      <text x="48" y="414" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ code = &quot;FEFO&quot;</text>
+      <line x1="36" y1="426" x2="220" y2="426" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="48" y="442" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ sort_key(cand): tuple</text>
+      <text x="48" y="458" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">  (expiry, recv, bin)</text>
+      <rect x="232" y="368" width="184" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="232" y="368" width="184" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="233" y="369" width="182" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="233" y="392" width="182" height="6" fill="#eef1f5"/>
+      <line x1="232" y1="398" x2="416" y2="398" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="324" y="388" fill="#162436" font-size="10.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">FifoAllocationStrategy</text>
+      <text x="244" y="414" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ code = &quot;FIFO&quot;</text>
+      <line x1="232" y1="426" x2="416" y2="426" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="244" y="442" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ sort_key(cand): tuple</text>
+      <text x="244" y="458" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">  (received_at, bin)</text>
+      <rect x="464" y="44" width="380" height="132" rx="6" fill="#f7f8fa"/>
+      <rect x="464" y="44" width="380" height="132" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="465" y="45" width="378" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="465" y="82" width="378" height="6" fill="#eef1f5"/>
+      <line x1="464" y1="88" x2="844" y2="88" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="654" y="60" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Registry / Context · DEFAULT_EXPORT_REGISTRY»</text>
+      <text x="654" y="78" fill="#162436" font-size="11.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">ReportExportRegistry</text>
+      <text x="476" y="104" fill="#162436" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _strategies: dict[str, ReportExportStrategy]</text>
+      <line x1="464" y1="116" x2="844" y2="116" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="476" y="132" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ register(strategy: ReportExportStrategy): None</text>
+      <text x="476" y="148" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ get(fmt: str): ReportExportStrategy?</text>
+      <text x="476" y="164" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ supported_formats: tuple[str, ...]</text>
+      <rect x="464" y="212" width="380" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="464" y="212" width="380" height="88" rx="6" fill="rgba(15,118,110,0.04)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="465" y="213" width="378" height="43" rx="5" fill="rgba(15,118,110,0.08)"/>
+      <rect x="465" y="250" width="378" height="6" fill="rgba(15,118,110,0.08)"/>
+      <line x1="464" y1="256" x2="844" y2="256" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <text x="654" y="228" fill="#0f766e" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«ABC · GoF Strategy»</text>
+      <text x="654" y="246" fill="#162436" font-size="12" font-weight="600" font-style="italic" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">ReportExportStrategy</text>
+      <text x="476" y="272" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ {abstract} format_code / media_type / ext: str</text>
+      <text x="476" y="288" fill="#42546a" font-size="9.2" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ {abstract} export(title, headers, rows): bytes</text>
+      <rect x="464" y="368" width="184" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="464" y="368" width="184" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="465" y="369" width="182" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="465" y="392" width="182" height="6" fill="#eef1f5"/>
+      <line x1="464" y1="398" x2="648" y2="398" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="556" y="388" fill="#162436" font-size="10.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">ExcelExportStrategy</text>
+      <text x="476" y="414" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ format_code = &quot;xlsx&quot;</text>
+      <line x1="464" y1="426" x2="648" y2="426" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="476" y="442" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ export(...): bytes</text>
+      <text x="476" y="458" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">  (_safe_excel_cell)</text>
+      <rect x="660" y="368" width="184" height="104" rx="6" fill="#f7f8fa"/>
+      <rect x="660" y="368" width="184" height="104" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="661" y="369" width="182" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="661" y="392" width="182" height="6" fill="#eef1f5"/>
+      <line x1="660" y1="398" x2="844" y2="398" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="752" y="388" fill="#162436" font-size="10.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">PdfExportStrategy</text>
+      <text x="672" y="414" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ format_code = &quot;pdf&quot;</text>
+      <line x1="660" y1="426" x2="844" y2="426" stroke="rgba(22,36,54,0.22)" stroke-width="0.9"/>
+      <text x="672" y="442" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ export(...): bytes</text>
+      <text x="672" y="458" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">  (ReportLab UTF-8)</text>
+      <line x1="28" y1="524" x2="852" y2="524" stroke="rgba(22,36,54,0.12)" stroke-width="1"/>
+      <text x="28" y="540" fill="#42546a" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.14em">CHÚ GIẢI QUAN HỆ UML</text>
+      <line x1="28" y1="554" x2="54" y2="554" stroke="#162436" stroke-width="1.2" marker-end="url(#uml-triangle)"/>
+      <text x="60" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kế thừa (extends)</text>
+      <line x1="165" y1="554" x2="191" y2="554" stroke="#145388" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#uml-triangle-accent)"/>
+      <text x="197" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hiện thực (ABC)</text>
+      <line x1="302" y1="554" x2="328" y2="554" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <text x="334" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hợp thành (owns)</text>
+      <line x1="439" y1="554" x2="465" y2="554" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <text x="471" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kết tập (has)</text>
+      <line x1="576" y1="554" x2="602" y2="554" stroke="#42546a" stroke-width="1.2" marker-end="url(#uml-open)"/>
+      <text x="608" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Liên kết (assoc)</text>
+      <line x1="713" y1="554" x2="739" y2="554" stroke="#42546a" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <text x="745" y="558" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Phụ thuộc (uses)</text>
+    </svg>
+  </div>
+</body>
+</html>

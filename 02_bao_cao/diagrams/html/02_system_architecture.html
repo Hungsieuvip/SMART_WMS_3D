@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiến trúc 4 tầng Backend và Hạ tầng Docker Compose</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f7f8fa;
+      --color-ink: #162436;
+      --color-muted: #42546a;
+      --color-accent: #145388;
+      --font-sans: 'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 960px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: 1.75rem;
+      font-weight: 400;
+      color: var(--color-ink);
+      margin-bottom: 1rem;
+    }
+    svg { width: 100%; min-width: 880px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Chương 3 · Thiết kế hướng đối tượng · Kiến trúc hệ thống</p>
+    <h1>Kiến trúc 4 tầng Backend và Hạ tầng Docker Compose</h1>
+    <svg viewBox="0 0 880 692" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="02_system_architecture-title 02_system_architecture-desc">
+      <title id="02_system_architecture-title">Kiến trúc 4 tầng Backend và Hạ tầng Docker Compose</title>
+      <desc id="02_system_architecture-desc">Kiến trúc 4 tầng của SmartWMS 3D từ trình duyệt React/Three.js qua Nginx đến FastAPI 4 tầng, PostgreSQL 16 (76 bảng, 34 triggers) và tiến trình nền wms_worker.</desc>
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#42546a"/>
+      </marker>
+      <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#145388"/>
+      </marker>
+      <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#0f766e"/>
+      </marker>
+      <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#9f1239"/>
+      </marker>
+      <marker id="arrow-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-triangle-accent" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#145388" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle-link" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#0f766e" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-diamond-filled" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#162436"/>
+      </marker>
+      <marker id="uml-diamond-hollow" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#145388" stroke-width="1.1"/>
+      </marker>
+    </defs>
+      <rect width="100%" height="100%" fill="#f7f8fa"/>
+      <rect x="20" y="12" width="840" height="104" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(22,36,54,0.14)" stroke-width="1"/>
+      <rect x="32" y="18" width="452" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="30" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">TẦNG TRÌNH DUYỆT (CLIENT SPA · REACT 18 + TYPESCRIPT + THREE.JS)</text>
+      <rect x="20" y="224" width="840" height="256" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <rect x="32" y="230" width="324" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="242" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">BACKEND FASTAPI + UVICORN (2 WORKERS · :8000)</text>
+      <rect x="20" y="508" width="840" height="124" rx="8" fill="rgba(22,36,54,0.025)" stroke="#c2cbd6" stroke-width="1"/>
+      <rect x="32" y="514" width="220" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="526" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">HẠ TẦNG DỮ LIỆU &amp; NỀN (DOCKER)</text>
+      <path d="M 700,104 L 700,124 Q 700,132 692,132 L 446,132 Q 440,132 440,138 L 440,144" fill="none" stroke="#0f766e" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+      <line x1="440" y1="204" x2="440" y2="252" fill="none" stroke="#0f766e" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+      <line x1="288" y1="296" x2="324" y2="296" fill="none" stroke="#145388" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+      <line x1="580" y1="296" x2="616" y2="296" fill="none" stroke="#145388" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+      <line x1="120" y1="344" x2="120" y2="388" fill="none" stroke="#55667c" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+      <path d="M 400,344 L 400,360 Q 400,368 392,368 L 228,368 Q 220,368 220,376 L 220,388" fill="none" stroke="#42546a" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="452" y1="344" x2="452" y2="388" fill="none" stroke="#0f766e" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <path d="M 504,344 L 504,360 Q 504,368 512,368 L 720,368 Q 728,368 728,376 L 728,388" fill="none" stroke="#42546a" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <path d="M 164,464 L 164,484 Q 164,492 172,492 L 280,492 Q 288,492 288,500 L 288,536" fill="none" stroke="#145388" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+      <path d="M 452,464 L 452,484 Q 452,492 444,492 L 428,492 Q 420,492 420,500 L 420,536" fill="none" stroke="#0f766e" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arrow-link)"/>
+      <line x1="524" y1="572" x2="476" y2="572" fill="none" stroke="#42546a" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <path d="M 764,612 L 764,618 Q 764,624 758,624 L 386,624 Q 380,624 380,618 L 380,612" fill="none" stroke="#55667c" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+      <line x1="276" y1="72" x2="312" y2="72" fill="none" stroke="#42546a" stroke-width="1.1" marker-end="url(#arrow)"/>
+      <line x1="548" y1="72" x2="584" y2="72" fill="none" stroke="#42546a" stroke-width="1.1" marker-end="url(#arrow)"/>
+      <rect x="508" y="116" width="136" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="576" y="127" fill="#0f766e" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">REST /api/v1 &amp; WS /ws</text>
+      <rect x="464" y="208" width="108" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="518" y="219" fill="#0f766e" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">proxy_pass :8000</text>
+      <rect x="48" y="360" width="148" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="122" y="371" fill="#55667c" font-size="9" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">5/15 router đọc trực tiếp</text>
+      <rect x="184" y="476" width="84" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="226" y="487" fill="#145388" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">asyncpg pool</text>
+      <rect x="456" y="484" width="184" height="14" rx="2" fill="#f7f8fa"/>
+      <text x="548" y="495" fill="#0f766e" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">PG LISTEN/NOTIFY (wms_events)</text>
+      <rect x="36" y="36" width="240" height="68" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="36" width="240" height="68" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="44" y="42" width="36" height="14" rx="2" fill="none" stroke="rgba(22,36,54,0.28)" stroke-width="0.8"/>
+      <text x="62" y="52" fill="#42546a" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UI</text>
+      <text x="156" y="69" fill="#162436" font-size="12.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">React 18 + TypeScript SPA</text>
+      <text x="156" y="84.0" fill="#42546a" font-size="9.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">29 Pages · AuthContext · FeatureRoute</text>
+      <rect x="312" y="36" width="236" height="68" rx="6" fill="#f7f8fa"/>
+      <rect x="312" y="36" width="236" height="68" rx="6" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="320" y="42" width="36" height="14" rx="2" fill="none" stroke="rgba(15,118,110,0.45)" stroke-width="0.8"/>
+      <text x="338" y="52" fill="#0f766e" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">3D</text>
+      <text x="430" y="69" fill="#162436" font-size="12.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">3D Digital Twin (WebGL)</text>
+      <text x="430" y="84.0" fill="#42546a" font-size="9.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Three.js · InstancedBinsMesh (288)</text>
+      <rect x="584" y="36" width="260" height="68" rx="6" fill="#f7f8fa"/>
+      <rect x="584" y="36" width="260" height="68" rx="6" fill="rgba(66,84,106,0.09)" stroke="#55667c" stroke-width="1.1"/>
+      <rect x="592" y="42" width="36" height="14" rx="2" fill="none" stroke="rgba(85,102,124,0.35)" stroke-width="0.8"/>
+      <text x="610" y="52" fill="#55667c" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SDK</text>
+      <text x="714" y="69" fill="#162436" font-size="12.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">API &amp; Realtime Client</text>
+      <text x="714" y="84.0" fill="#42546a" font-size="9.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">httpClient · TanStack · WS Hooks</text>
+      <rect x="264" y="144" width="352" height="60" rx="6" fill="#f7f8fa"/>
+      <rect x="264" y="144" width="352" height="60" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="272" y="150" width="40" height="14" rx="2" fill="none" stroke="rgba(22,36,54,0.28)" stroke-width="0.8"/>
+      <text x="292" y="160" fill="#42546a" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EDGE</text>
+      <text x="440" y="177" fill="#162436" font-size="12.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">frontend · Nginx Reverse Proxy (:3000 → :80)</text>
+      <text x="440" y="192.0" fill="#42546a" font-size="9.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Static SPA Bundle · Proxy /api/v1 &amp; /ws</text>
+      <rect x="36" y="252" width="252" height="92" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="252" width="252" height="92" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="44" y="258" width="36" height="14" rx="2" fill="none" stroke="rgba(22,36,54,0.28)" stroke-width="0.8"/>
+      <text x="62" y="268" fill="#42546a" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">L1</text>
+      <text x="162" y="285" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 1: API &amp; Transport</text>
+      <text x="162" y="300.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">create_app() · 15 Routers · 7 Flags</text>
+      <text x="162" y="313.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Zero-Trust Auth · Maker-Checker</text>
+      <text x="162" y="327.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">3 WebSocket Channels · /metrics</text>
+      <rect x="324" y="252" width="256" height="92" rx="6" fill="#f7f8fa"/>
+      <rect x="324" y="252" width="256" height="92" rx="6" fill="rgba(20,83,136,0.08)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="332" y="258" width="36" height="14" rx="2" fill="none" stroke="rgba(20,83,136,0.45)" stroke-width="0.8"/>
+      <text x="350" y="268" fill="#145388" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">L2</text>
+      <text x="452" y="285" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 2: Application Services</text>
+      <text x="452" y="300.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">15 Functional Modules (16.718L)</text>
+      <text x="452" y="313.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">ACID UoW · lock_stocks_canonical</text>
+      <text x="452" y="327.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Post-Commit WS &amp; Audit Helper</text>
+      <rect x="616" y="252" width="228" height="92" rx="6" fill="#f7f8fa"/>
+      <rect x="616" y="252" width="228" height="92" rx="6" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="624" y="258" width="36" height="14" rx="2" fill="none" stroke="rgba(15,118,110,0.45)" stroke-width="0.8"/>
+      <text x="642" y="268" fill="#0f766e" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">L3</text>
+      <text x="730" y="285" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 3: Domain (0 DB/HTTP)</text>
+      <text x="730" y="300.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">12 lớp AppException (3 cấp)</text>
+      <text x="730" y="313.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">2 Pure Solvers (1.716L · 13 VO)</text>
+      <text x="730" y="327.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">GoF Strategy + Registry (OCP)</text>
+      <rect x="36" y="388" width="260" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="388" width="260" height="76" rx="6" fill="#eef1f5" stroke="#42546a" stroke-width="1.1"/>
+      <rect x="44" y="394" width="36" height="14" rx="2" fill="none" stroke="rgba(66,84,106,0.35)" stroke-width="0.8"/>
+      <text x="62" y="404" fill="#55667c" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ORM</text>
+      <text x="166" y="421" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 4A: SQLAlchemy 2.0 Async</text>
+      <text x="166" y="436.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Base + Mixins · 76 ORM Entities</text>
+      <text x="166" y="449.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">AsyncSession (Unit of Work)</text>
+      <rect x="316" y="388" width="272" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="316" y="388" width="272" height="76" rx="6" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="324" y="394" width="36" height="14" rx="2" fill="none" stroke="rgba(15,118,110,0.45)" stroke-width="0.8"/>
+      <text x="342" y="404" fill="#0f766e" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WS</text>
+      <text x="452" y="421" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 4B: ConnectionManager</text>
+      <text x="452" y="436.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Pub/Sub Multi-Worker WebSocket</text>
+      <text x="452" y="449.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">scene_sequence++ · PG NOTIFY</text>
+      <rect x="608" y="388" width="236" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="608" y="388" width="236" height="76" rx="6" fill="#eef1f5" stroke="#42546a" stroke-width="1.1"/>
+      <rect x="616" y="394" width="40" height="14" rx="2" fill="none" stroke="rgba(66,84,106,0.35)" stroke-width="0.8"/>
+      <text x="636" y="404" fill="#55667c" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CORE</text>
+      <text x="726" y="421" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Tầng 4C: Security &amp; Utils</text>
+      <text x="726" y="436.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Argon2id · JWT · QR HMAC-SHA256</text>
+      <text x="726" y="449.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Exporters · TTLCache · RateLimit</text>
+      <rect x="36" y="536" width="440" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="536" width="440" height="76" rx="6" fill="rgba(20,83,136,0.08)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="44" y="542" width="36" height="14" rx="2" fill="none" stroke="rgba(20,83,136,0.45)" stroke-width="0.8"/>
+      <text x="62" y="552" fill="#145388" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DB</text>
+      <text x="256" y="569" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">postgres · PostgreSQL 16-alpine (:5433 → :5432)</text>
+      <text x="256" y="584.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">public (65) + analytics (11) · 158 FK · 185 Check · 34 Triggers</text>
+      <rect x="524" y="536" width="152" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="524" y="536" width="152" height="76" rx="6" fill="#eef1f5" stroke="#42546a" stroke-width="1.1"/>
+      <rect x="532" y="542" width="36" height="14" rx="2" fill="none" stroke="rgba(66,84,106,0.35)" stroke-width="0.8"/>
+      <text x="550" y="552" fill="#55667c" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">JOB</text>
+      <text x="600" y="569" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">wms_worker</text>
+      <text x="600" y="584.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Chu kỳ 900s (BR-10)</text>
+      <text x="600" y="597.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Auto-Expire · ELT · DQ</text>
+      <rect x="688" y="536" width="156" height="76" rx="6" fill="#f7f8fa"/>
+      <rect x="688" y="536" width="156" height="76" rx="6" fill="#e6ebf2" stroke="#55667c" stroke-width="1.1" stroke-dasharray="4,3"/>
+      <rect x="696" y="542" width="36" height="14" rx="2" fill="none" stroke="rgba(85,102,124,0.40)" stroke-width="0.8"/>
+      <text x="714" y="552" fill="#55667c" font-size="9" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OPS</text>
+      <text x="766" y="569" fill="#162436" font-size="12" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">db-migrate / init</text>
+      <text x="766" y="584.0" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">6 Alembic Migrations</text>
+      <text x="766" y="597.5" fill="#42546a" font-size="9.5" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">seed_data (5.675 dòng)</text>
+      <line x1="20" y1="644" x2="860" y2="644" stroke="rgba(22,36,54,0.12)" stroke-width="1"/>
+      <text x="20" y="660" fill="#42546a" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.14em">CHÚ GIẢI</text>
+      <rect x="20" y="668" width="16" height="11" rx="2" fill="rgba(20,83,136,0.08)" stroke="#145388" stroke-width="1"/>
+      <text x="42" y="677" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Thành phần hạt nhân (Service / DB)</text>
+      <rect x="264" y="668" width="16" height="11" rx="2" fill="rgba(15,118,110,0.08)" stroke="#0f766e" stroke-width="1"/>
+      <text x="286" y="677" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Miền thuần / Kênh 3D Realtime</text>
+      <rect x="492" y="668" width="16" height="11" rx="2" fill="#ffffff" stroke="#162436" stroke-width="1"/>
+      <text x="514" y="677" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Tầng ứng dụng / Proxy chuẩn</text>
+      <rect x="688" y="668" width="16" height="11" rx="2" fill="#e6ebf2" stroke="#55667c" stroke-width="1"/>
+      <text x="710" y="677" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Container chạy 1 lần (Init)</text>
+    </svg>
+  </div>
+</body>
+</html>

@@ -1,0 +1,412 @@
+\chapter{Nguyên lý OOP và mẫu thiết kế}
+
+\section{Bốn đặc trưng lập trình hướng đối tượng}
+
+Trong SmartWMS 3D, các đặc trưng cốt lõi của lập trình hướng đối tượng (Đóng gói, Trừu tượng hóa, Kế thừa, Đa hình) được áp dụng tập trung vào mô hình thực thể ORM, hệ thống ngoại lệ miền, các đối tượng giá trị bất biến cho thuật toán tối ưu, tầng hạ tầng WebSocket/Cache/Logging và thành phần giao diện React. Dưới đây là các minh chứng mã nguồn trực tiếp từ kho dự án.
+
+\subsection{Đóng gói (Encapsulation)}
+
+Nguyên lý đóng gói giúp che giấu biểu diễn dữ liệu bên trong và bảo vệ các bất biến nghiệp vụ thông qua thuộc tính chỉ đọc (\texttt{@property}), trường nội bộ (\texttt{\_*}) và cơ chế kiểm định bất biến ngay khi khởi tạo:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Thuộc tính suy diễn bảo toàn bất biến tồn kho (\texttt{InventoryStock.qty\_available}):} Số lượng khả dụng tuyệt đối không lưu thành cột dư thừa dưới CSDL để tránh sai lệch đồng bộ, mà được đóng gói thành \texttt{@property} tính trực tiếp từ bộ ba \texttt{qty\_on\_hand}, \texttt{qty\_reserved}, \texttt{qty\_quarantined}.
+  \item \textbf{Đóng gói chủ thể xác thực (\texttt{CurrentUser}):} Sử dụng \texttt{@dataclass(slots=True)} tối ưu bộ nhớ và đóng gói các phép suy luận bảo mật (\texttt{primary\_role}, \texttt{is\_super\_admin}, \texttt{has\_global\_warehouse\_scope}).
+  \item \textbf{Đóng gói trạng thái nội bộ trong các lớp hạ tầng:} \texttt{SettingsTTLCache} ẩn cấu trúc \texttt{\_store} và thời hạn \texttt{\_ttl}; \texttt{DevEmailSink} (\nolinkurl{email_service.py}, dòng 19--99) ẩn hàng đợi \texttt{\_buffer} sau khóa luồng \texttt{threading.Lock}; \texttt{ConnectionManager} (\nolinkurl{connection_manager.py}, dòng 30--44) ẩn toàn bộ tập phòng \texttt{\_warehouse\_rooms}, \texttt{\_alert\_sockets}, \texttt{\_alert\_scopes}, \texttt{\_pg\_conn}; \texttt{SlidingWindowRateLimiter} (\nolinkurl{core/rate_limit.py}, dòng 15--54) ẩn \texttt{\_hits} và cơ chế dọn rác \texttt{\_evict\_expired()}; 13 Value Objects \texttt{@dataclass(frozen=True)} trong \nolinkurl{domain/solvers/} khóa cứng trạng thái chống thay đổi sau khi tạo; \texttt{Settings.validate\_security\_posture} (\nolinkurl{core/config.py}, dòng 144--168) dùng \texttt{@model\_validator(mode="after")} tự chặn khởi động production nếu secret yếu hoặc cấu hình \texttt{CORS=*}.
+\end{itemize}
+
+\codecite{\code{backend/app/infrastructure/db/models/batch_inventory.py}, \code{InventoryStock.qty_available (L285--288)} \& \code{backend/app/api/dependencies/auth.py}, \code{CurrentUser (L41--68)}}
+\begin{lstlisting}[language=Python,caption={Đóng gói thuộc tính suy diễn bất biến trong \texttt{InventoryStock} và \texttt{CurrentUser}}]
+# File: backend/app/infrastructure/db/models/batch_inventory.py
+class InventoryStock(UUIDPrimaryKeyMixin, Base):
+    # ... cac cot qty_on_hand, qty_reserved, qty_quarantined ...
+    @property
+    def qty_available(self) -> Decimal:
+        """Derived available stock (never stored redundantly): on_hand - reserved - quarantined."""
+        return self.qty_on_hand - self.qty_reserved - self.qty_quarantined
+
+# File: backend/app/api/dependencies/auth.py
+@dataclass(slots=True)
+class CurrentUser:
+    """Authenticated user principal with resolved RBAC roles, permissions & warehouse scope."""
+    id: uuid.UUID
+    username: str
+    email: str
+    full_name: str
+    roles: list[str]
+    permissions: set[str]
+    token_version: int
+    must_change_password: bool = False
+    password_changed_at: datetime | None = None
+    warehouse_ids: set[uuid.UUID] = field(default_factory=set)
+    current_session_id: uuid.UUID | None = None
+
+    @property
+    def primary_role(self) -> str:
+        return self.roles[0] if self.roles else "VIEWER_AUDITOR"
+
+    @property
+    def is_super_admin(self) -> bool:
+        return "SUPER_ADMIN" in self.roles
+
+    @property
+    def has_global_warehouse_scope(self) -> bool:
+        return self.is_super_admin or len(self.warehouse_ids) == 0
+\end{lstlisting}
+
+\codecite{\code{backend/app/infrastructure/cache/settings_cache.py}, \code{SettingsTTLCache (L13--38)}}
+\begin{lstlisting}[language=Python,caption={Đóng gói bộ đệm cấu hình TTL nội bộ trong \texttt{SettingsTTLCache}}]
+class SettingsTTLCache:
+    """Thread/async-safe simple TTL cache with immediate key invalidation on writes."""
+
+    def __init__(self, ttl_seconds: float = 30.0) -> None:
+        self._ttl = ttl_seconds
+        self._store: dict[str, tuple[float, Any]] = {}
+
+    def get_cached(self, key: str) -> tuple[bool, Any]:
+        entry = self._store.get(key)
+        if entry is None:
+            return False, None
+        expires_at, val = entry
+        if time.monotonic() > expires_at:
+            self._store.pop(key, None)
+            return False, None
+        return True, val
+
+    def invalidate(self, key: str | None = None) -> None:
+        if key is None:
+            self._store.clear()
+        else:
+            self._store.pop(key, None)
+\end{lstlisting}
+
+\subsection{Trừu tượng hóa (Abstraction)}
+
+Nguyên lý trừu tượng hóa được thể hiện rõ qua ba lớp biên kiến trúc:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Trừu tượng hóa ánh xạ ORM tập trung (\texttt{Base} \& \texttt{NAMING\_CONVENTION}):} Toàn bộ 76 bảng kế thừa \texttt{Base(DeclarativeBase)} để thừa hưởng tự động quy ước đặt tên khóa chính, khóa ngoại, chỉ mục và ràng buộc kiểm tra mà không cần lặp lại định nghĩa metadata trên từng bảng.
+  \item \textbf{Trừu tượng hóa tầng thuật toán thuần khỏi hạ tầng Web/DB:} Các thuật toán trong \nolinkurl{backend/app/domain/solvers/optimization_solvers.py} và \nolinkurl{inventory_intelligence_solvers.py} chỉ làm việc với dữ liệu chuẩn Python (\texttt{Decimal}, \texttt{date}, \texttt{datetime}) và 13 Value Objects bất biến như \texttt{AllocationCandidate}, hoàn toàn không import FastAPI hay SQLAlchemy, nhờ đó có thể kiểm thử đơn vị (Unit Test) độc lập với tốc độ mili-giây.
+  \item \textbf{Trừu tượng hóa hợp đồng lỗi miền (\texttt{AppException}):} Mọi lỗi nghiệp vụ ở tầng ứng dụng đều được trừu tượng hóa thành 4 thuộc tính thống nhất (\texttt{code}, \texttt{message}, \texttt{status\_code}, \texttt{details}), tách biệt mã nghiệp vụ khỏi chi tiết đóng gói phản hồi HTTP JSON.
+\end{enumerate}
+
+\codecite{\code{backend/app/infrastructure/db/base.py}, \code{Base} \& \code{NAMING_CONVENTION (L13--26)} \& \code{backend/app/domain/solvers/optimization_solvers.py}, \code{AllocationCandidate (L30--40)} \& \code{recommend_fifo_fefo_allocation (L114--121)}}
+\begin{lstlisting}[language=Python,caption={Trừu tượng hóa nền ORM \texttt{Base} và Value Object bất biến \texttt{AllocationCandidate} độc lập CSDL}]
+# File: backend/app/infrastructure/db/base.py
+NAMING_CONVENTION: dict[str, str] = {
+    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+class Base(DeclarativeBase):
+    """Base class for all SQLAlchemy ORM models."""
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+# File: backend/app/domain/solvers/optimization_solvers.py (Zero DB/Web imports)
+@dataclass(frozen=True)
+class AllocationCandidate:
+    bin_id: str
+    bin_code: str
+    batch_id: str
+    batch_code: str
+    batch_status: str
+    expiry_date: date | None
+    received_at: datetime
+    qty_available: Decimal
+
+def recommend_fifo_fefo_allocation(
+    *, requested_qty: Decimal, strategy: str,
+    candidates: list[AllocationCandidate], as_of: date,
+    registry: AllocationStrategyRegistry | None = None,
+) -> dict[str, Any]: ...
+\end{lstlisting}
+
+\subsection{Kế thừa (Inheritance)}
+
+Cơ chế kế thừa được ứng dụng rõ nét ở cả Backend và Frontend:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Cây kế thừa 3 cấp cho 12 lớp Ngoại lệ miền (\nolinkurl{backend/app/domain/exceptions.py}):} Từ lớp gốc \texttt{AppException(Exception)} mở rộng sang 6 lớp theo nhóm mã HTTP (\texttt{BadRequestException} 400, \texttt{UnauthorizedException} 401, \texttt{ForbiddenException} 403, \texttt{NotFoundException} 404, \texttt{ConflictException} 409, \texttt{UnprocessableEntityException} 422), và tiếp tục chuyên biệt hóa xuống 5 lớp ngoại lệ nghiệp vụ kho (\texttt{MakerCheckerViolationException} kế thừa \texttt{ForbiddenException}; bốn lớp \texttt{InsufficientStockException}, \texttt{BinCapacityExceededException}, \texttt{InvalidStateTransitionException}, \texttt{ResourceInUseException} kế thừa \texttt{ConflictException}).
+  \item \textbf{Đa kế thừa Mixin trong tầng ORM (\nolinkurl{backend/app/infrastructure/db/base.py}):} \texttt{TimestampMixin} kế thừa \texttt{CreatedAtMixin}; các thực thể như \texttt{User}, \texttt{Product}, \texttt{Warehouse}, \texttt{Batch}, \texttt{InboundOrder} tổ hợp \texttt{(UUIDPrimaryKeyMixin, TimestampMixin, Base)} để dùng lại cột \texttt{id}, \texttt{created\_at}, \texttt{updated\_at} trên hàng chục bảng.
+  \item \textbf{Kế thừa từ thư viện chuẩn và Framework:} \texttt{JsonLogFormatter} và \texttt{ConsoleLogFormatter} kế thừa \texttt{logging.Formatter}; \texttt{SensitiveDataFilter} kế thừa \texttt{logging.Filter}; \texttt{Settings} kế thừa \texttt{pydantic\_settings.BaseSettings}; ở Frontend có \texttt{ErrorBoundary extends React.Component} và \texttt{ApiClientError extends Error}.
+\end{itemize}
+
+\codecite{\code{backend/app/domain/exceptions.py}, \code{AppException} \& các lớp con chuyên biệt (\code{L8--77})}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Cây kế thừa 3 cấp cho hệ thống ngoại lệ miền SmartWMS 3D}]
+class AppException(Exception):
+    """Base application/domain exception mapped to HTTP JSON error envelope."""
+    def __init__(self, code: str, message: str, status_code: int = 400,
+                 details: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or []
+
+class ForbiddenException(AppException):
+    def __init__(self, message: str, code: str = "PERMISSION_DENIED") -> None:
+        super().__init__(code=code, message=message, status_code=403)
+
+class MakerCheckerViolationException(ForbiddenException):
+    def __init__(self, message: str = "Vi phạm quy tắc Maker–Checker: người tạo không được tự phê duyệt (BR-15).") -> None:
+        super().__init__(message=message, code="MAKER_CHECKER_VIOLATION")
+
+class ConflictException(AppException):
+    def __init__(self, message: str, code: str = "CONFLICT_DUPLICATE",
+                 details: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(code=code, message=message, status_code=409, details=details)
+
+class InsufficientStockException(ConflictException):
+    def __init__(self, message: str, code: str = "INVENTORY_INSUFFICIENT_STOCK") -> None:
+        super().__init__(message=message, code=code)
+
+class BinCapacityExceededException(ConflictException):
+    def __init__(self, message: str, details: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(message=message, code="BIN_CAPACITY_EXCEEDED", details=details)
+
+class InvalidStateTransitionException(ConflictException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, code="INVALID_STATE_TRANSITION")
+
+class ResourceInUseException(ConflictException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, code="RESOURCE_IN_USE")
+\end{lstlisting}
+
+\subsection{Đa hình (Polymorphism)}
+
+Tính đa hình tại thời điểm chạy (\textit{runtime polymorphism}) được khai thác thực tế ở hai vị trí cốt lõi của Backend và thành phần bao bọc giao diện của Frontend:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Đa hình xử lý ngoại lệ tập trung (\texttt{app\_exception\_handler}):} Chỉ cần đăng ký \textbf{một hàm xử lý duy nhất} nhận tham số kiểu cơ sở \texttt{exc: AppException} tại \nolinkurl{backend/app/core/exceptions.py} (dòng 42--55). Mọi lớp ngoại lệ con phát sinh từ bất kỳ service hay router nào đều được định tuyến đa hình về đây để sinh JSON error envelope chuẩn hóa mà không cần viết nhánh \texttt{if isinstance(...)}.
+  \item \textbf{Đa hình định dạng nhật ký (\texttt{logging.Formatter}):} Hai lớp \texttt{JsonLogFormatter} và \texttt{ConsoleLogFormatter} cùng ghi đè phương thức \texttt{format(self, record: logging.LogRecord) -> str} của \texttt{logging.Formatter}. Hàm \texttt{setup\_logging()} gắn một trong hai thể hiện lên \texttt{logging.StreamHandler} tùy biến môi trường \texttt{LOG\_FORMAT}, để hệ thống ghi log gọi đa hình \texttt{formatter.format(record)} trên mỗi bản ghi.
+  \item \textbf{Đa hình thành phần React:} \texttt{ErrorBoundary} (\nolinkurl{frontend/src/components/ui/ErrorBoundary.tsx}), \texttt{ProtectedRoute} và \texttt{FeatureRoute} bao bọc đa hình mọi nhánh giao diện \texttt{React.ReactNode} để bắt lỗi hiển thị, kiểm tra đăng nhập hoặc kiểm tra Feature Flag thống nhất.
+\end{enumerate}
+
+Hình~\ref{fig:oop-exceptions-mixins} trực quan hóa đầy đủ cây kế thừa 3 cấp của 12 lớp ngoại lệ miền gắn với bộ xử lý đa hình \texttt{app\_exception\_handler()}, đồng thời minh họa cơ chế đa kế thừa Mixin nền tảng (\texttt{Base}, \texttt{UUIDPrimaryKeyMixin}, \texttt{CreatedAtMixin}, \texttt{TimestampMixin}) áp dụng xuyên suốt 76 thực thể ORM.
+
+\includeDiagram{14_oop_exceptions_mixins}{Cây kế thừa 3 cấp Ngoại lệ miền, Đa hình Handler và Đa kế thừa ORM Mixins}{fig:oop-exceptions-mixins}
+\FloatBarrier
+
+\codecite{\code{backend/app/core/exceptions.py}, \code{app_exception_handler (L42--55)} \& \code{backend/app/core/logging.py}, \code{JsonLogFormatter} / \code{ConsoleLogFormatter} / \code{setup_logging (L62--103)}}
+\begin{lstlisting}[language=Python,caption={Đa hình xử lý ngoại lệ \texttt{AppException} và định dạng log \texttt{logging.Formatter}}]
+# File: backend/app/core/exceptions.py
+@app.exception_handler(AppException)
+async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+            "meta": _build_meta(request),
+        },
+    )
+
+# File: backend/app/core/logging.py
+class JsonLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": _redact_text(record.getMessage()),
+        }
+        # ... bo sung request_id, method, path, status_code, exc_info ...
+        return json.dumps(payload, ensure_ascii=False)
+
+class ConsoleLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        req_id = getattr(record, "request_id", None)
+        prefix = f"[{req_id}] " if req_id else ""
+        base = f"{self.formatTime(record, '%Y-%m-%d %H:%M:%S')} | {record.levelname:<7s} | {record.name} | {prefix}{_redact_text(record.getMessage())}"
+        if record.exc_info:
+            base += "\n" + _redact_text(self.formatException(record.exc_info))
+        return base
+
+def setup_logging(level: str = "INFO", log_format: str = "json") -> None:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.addFilter(SensitiveDataFilter())
+    if log_format.strip().lower() == "console":
+        handler.setFormatter(ConsoleLogFormatter())
+    else:
+        handler.setFormatter(JsonLogFormatter())
+\end{lstlisting}
+
+\section{Thiết kế cơ sở và điểm mở rộng}
+\label{sec:design-extension}
+
+Kiến trúc SmartWMS 3D được tiến hóa từ nền tảng vận hành kho tinh gọn (\textbf{Thiết kế cơ sở v1.0 -- Lean Core WMS}, tương ứng 7 Feature Flags mặc định \texttt{False}) lên phiên bản doanh nghiệp tích hợp ERP/BI/BPM (\textbf{Mở rộng v1.1 -- Full Enterprise}, khi bật 7 Feature Flags \texttt{True}) mà không phải chỉnh sửa logic nghiệp vụ lõi. Cơ chế điều khiển tập trung tại \nolinkurl{backend/app/core/feature_flags.py}, \nolinkurl{backend/app/api/v1/router.py} và \nolinkurl{frontend/src/config/featureFlags.ts}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh Thiết kế cơ sở v1.0 (Lean Core WMS) và Mở rộng v1.1 (Full Enterprise)}
+  \label{tab:v10-vs-v11}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}p{2.7cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Tiêu chí so sánh} & \textbf{Thiết kế cơ sở v1.0 (Lean Core WMS -- mặc định 7 cờ = \texttt{False})} & \textbf{Điểm mở rộng v1.1 (Full Enterprise -- bật 7 cờ = \texttt{True})} \\
+    \midrule
+    Lược đồ CSDL & Tập trung trên các bảng vận hành cốt lõi \texttt{public.*} (Identity/RBAC, Master 4 cấp, Batch/Ledger, Inbound/QC/Outbound/Transfer, M1 Scan \& Cycle Count, Alerts/Audit/Settings). & Mở rộng đầy đủ 76 bảng qua migrations M2--M3: thêm 7 bảng \texttt{procurement.*}, 9 bảng \texttt{workflows.*}, 3 bảng chính sách/dự báo \texttt{public.*} và 11 bảng kho dữ liệu \texttt{analytics.*}. \\
+    Quy mô API \& WebSocket & \textbf{127 paths / 150 OpenAPI HTTP operations} + \code{GET /metrics} + \textbf{2 kênh WebSocket} (\code{/ws/warehouse/{id}}, \code{/ws/alerts}; \code{/ws/optimization/{run_id}} đóng mã \texttt{4404}). & \textbf{188 paths / 223 OpenAPI HTTP operations} + \code{GET /metrics} + \textbf{3 kênh WebSocket} (bật thêm \code{/ws/optimization/{run_id}}). \\
+    Giao diện Frontend & 4 trang Auth + 1 trang \texttt{AccountSecurityPage} + \textbf{19 trang nghiệp vụ Core} (+ \texttt{CategoriesPage} nhúng trong \texttt{ProductsPage}). & Bật thêm \textbf{4 trang mở rộng} được bọc bởi \texttt{FeatureRoute}: \texttt{ProcurementPage}, \texttt{OrdersPage}, \texttt{WorkflowsPage}, \code{InventoryIntelligencePage}. \\
+    Phân quyền RBAC & 75 mã quyền Core vận hành đầy đủ trên 7 vai trò. & Kích hoạt thêm 11 mã quyền Flagged (\texttt{procurement:*} [4], \texttt{sales\_order:*} [6], \texttt{workflow:manage} [1]). \\
+    3D Twin \& Tối ưu hóa & Quan sát cảnh 3D realtime, độ lấp đầy, lộ trình nhặt hàng 3D và thuật toán \texttt{SLOTTING}. & Mở thêm \texttt{3D Playback}, mô phỏng \texttt{What-If}, 3 thuật toán \texttt{FEFO\_ROUTING}/\texttt{SPACE\_REBALANCE}/\texttt{ANOMALY\_RISK} và 3 endpoint advisory. \\
+    Chống xung đột đường dẫn khi tắt & \code{_build_disabled_procurement_guard_router()} (\code{router.py:27--52}) chặn 3 static path của Procurement để trả \code{404 FEATURE_DISABLED} thay vì lỗi \code{422} do khớp nhầm \code{/{id:uuid}}. & Đăng ký \code{procurement.router} trước \code{suppliers.router} và \code{operations.router} để các đường dẫn tĩnh ưu tiên khớp trước. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Bảng~\ref{tab:feature-flags} chi tiết hóa 7 cờ tính năng cùng ba mức độ kiểm soát cổng (\textit{Router-level}, \textit{Endpoint-level} và \textit{Logic + WebSocket-level}) đang vận hành trong mã nguồn.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh mục 7 Feature Flags điều khiển điểm mở rộng giữa Lean Core và Full Enterprise}
+  \label{tab:feature-flags}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{STT} & \textbf{Tên Feature Flag} & \textbf{Mức kiểm soát} & \textbf{Phạm vi mở rộng khi bật \texttt{True}} \\
+    \midrule
+    1 & \code{FEATURE_PROCUREMENT} & Router-level (\code{router.py:68}) + \code{FeatureRoute} & Bật \code{procurement.py} (PR/PO, \code{SupplierProduct}, \code{ReplenishmentSuggestion}, \code{SupplierScorecard}) và trang \code{/procurement}. \\
+    2 & \code{FEATURE_SALES_ORDERS} & Router-level (\code{router.py:84}) + \code{FeatureRoute} & Bật \code{operations.sales_orders_router} (\code{/sales-orders/*}) và trang \code{/orders}. \\
+    3 & \code{FEATURE_WORKFLOWS} & Router-level (\code{router.py:74}) + \code{FeatureRoute} & Bật \code{workflows.py} (Approval Rules/Requests, Exceptions, SLA, Scheduled Reports) và trang \code{/workflows}. \\
+    4 & \code{FEATURE_INTELLIGENCE} & Router-level (\code{router.py:91}) + \code{FeatureRoute} & Bật \code{bi_intelligence.py} (BI KPIs, ABC--XYZ, Aging/Dead Stock, Dự báo EWMA/Holt/Croston, ELT/DQ) và trang \code{/intelligence}. \\
+    5 & \code{FEATURE_TWIN_PLAYBACK} & Endpoint-level (\code{warehouses.py:296}) & Bật \code{GET /api/v1/digital-twin/warehouses/{warehouse_id}/playback}. \\
+    6 & \code{FEATURE_TWIN_WHATIF} & Endpoint-level (\code{warehouses.py:325}) & Bật \code{POST /api/v1/digital-twin/warehouses/{warehouse_id}/simulate}. \\
+    7 & \code{FEATURE_OPT_ADVANCED} & Endpoint + Logic + WS (\code{intelligence.py:1318}, \code{ws.py:205}) & Mở thêm 3 thuật toán (\code{FEFO_ROUTING}, \code{SPACE_REBALANCE}, \code{ANOMALY_RISK}), 3 endpoint advisory và WebSocket \code{/ws/optimization/{run_id}}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Các mẫu thiết kế (Design Patterns) thực tế đang áp dụng}
+
+Dựa trên kiểm toán trực tiếp mã nguồn, nhóm chỉ liệt kê các mẫu thiết kế và mẫu kiến trúc \textbf{thực sự tồn tại trong kho mã nguồn}, phân tách trực quan thành hai sơ đồ lớp chuyên biệt cho cụm \textbf{GoF Strategy + Open/Closed Registry} (Hình~\ref{fig:pattern-strategy-ocp}) và cụm \textbf{Observer/Pub-Sub, Logging Strategy \& Factories} (Hình~\ref{fig:pattern-observer-factory}):
+
+\paragraph{1. Factory Method / Application Factory \& Dependency Factory (Nhóm Khởi tạo -- Creational):}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Application \& Router Factory:} \texttt{create\_app()} (\nolinkurl{backend/app/main.py}, dòng 52--130) và \texttt{build\_api\_router(settings)} (\nolinkurl{backend/app/api/v1/router.py}, dòng 55--96) khởi tạo động toàn bộ ứng dụng FastAPI cùng tập router tùy theo đối tượng \texttt{Settings} và 7 Feature Flags, giúp kiểm thử tự động dễ dàng tạo nhiều thể hiện ứng dụng với cấu hình cờ khác nhau.
+  \item \textbf{Higher-order Dependency Factory:} \texttt{require\_permissions(*required\_codes)} (\nolinkurl{auth.py}, dòng 235--254) và \texttt{require\_feature(flag)} (\nolinkurl{feature_flags.py}, dòng 49--62) đóng vai trò hàm nhà máy sinh động các hàm kiểm tra phụ thuộc (\textit{FastAPI Depends}) chuyên biệt cho từng endpoint.
+\end{itemize}
+
+\codecite{\code{backend/app/api/v1/router.py}, \code{build_api_router (L55--96)} \& \code{backend/app/core/feature_flags.py}, \code{require_feature (L49--62)}}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Router Factory theo Feature Flags và Dependency Factory \texttt{require\_feature}}]
+# File: backend/app/api/v1/router.py
+def build_api_router(settings: Settings | None = None) -> APIRouter:
+    s = settings if settings is not None else get_settings()
+    router = APIRouter()
+    router.include_router(health.router)
+    router.include_router(auth.router)
+    # ... cac router Core luon bat ...
+    if s.feature_procurement:
+        router.include_router(procurement.router)
+    else:
+        router.include_router(_build_disabled_procurement_guard_router())
+    if s.feature_workflows:
+        router.include_router(workflows.router)
+    if s.feature_sales_orders:
+        router.include_router(operations.sales_orders_router)
+    if s.feature_intelligence:
+        router.include_router(bi_intelligence.router)
+    router.include_router(intelligence.router)
+    return router
+
+# File: backend/app/core/feature_flags.py
+def require_feature(flag: FeatureFlagName) -> Callable[[], None]:
+    def _guard() -> None:
+        if not is_feature_enabled(flag):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "FEATURE_DISABLED",
+                        "message": f"Tính năng {flag} hiện đang tắt trong cấu hình hệ thống."},
+            )
+    return _guard
+\end{lstlisting}
+
+\paragraph{2. Observer / Publish--Subscribe Pattern (Nhóm Hành vi -- Behavioral):}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Backend multi-worker Pub/Sub (\texttt{ConnectionManager}):} Lớp \texttt{ConnectionManager} (\nolinkurl{backend/app/infrastructure/websocket/connection_manager.py}, dòng 30--274) đóng vai trò Subject/Broker duy trì danh sách subscriber WebSocket theo từng phòng kho (\texttt{\_warehouse\_rooms}), kênh cảnh báo có lọc phạm vi kho (\texttt{\_alert\_sockets}, \texttt{\_alert\_scopes}) và kênh tối ưu (\texttt{\_opt\_rooms}). Khi có biến động sau commit, \texttt{broadcast\_warehouse()} tự động tăng \texttt{warehouses.scene\_sequence} trong PostgreSQL và phát \texttt{SELECT pg\_notify('wms\_events', payload)} để các tiến trình Uvicorn worker còn lại cùng nhận qua \texttt{\_on\_pg\_notification()} và đẩy xuống trình duyệt đang theo dõi.
+  \item \textbf{Frontend Cross-Tab Observer:} \nolinkurl{frontend/src/services/api/httpClient.ts} (dòng 33--35, 78--120) quản lý hai tập subscriber \texttt{invalidatedListeners} và \texttt{loginSyncListeners} qua \texttt{subscribeAuthInvalidated()} / \texttt{subscribeAuthLoginSync()}, phối hợp \texttt{BroadcastChannel("wms\_auth\_sync")} để đồng bộ tức thời trạng thái đăng nhập/đăng xuất trên nhiều tab trình duyệt với \texttt{AuthContext}; song song đó, hai hook \texttt{useWarehouseWebSocket.ts} và \texttt{useAlertsWebSocket.ts} đăng ký lắng nghe sự kiện thời gian thực từ máy chủ.
+\end{itemize}
+
+\paragraph{3. Strategy Pattern + Open/Closed Registry (Nhóm Hành vi -- Behavioral -- Hình~\ref{fig:pattern-strategy-ocp}):}
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Chiến lược phân bổ tồn kho đa hình (\code{AllocationStrategy}):} Trong \code{backend/app/domain/solvers/optimization_solvers.py} (L42--132), lớp trừu tượng \code{AllocationStrategy(ABC)} định nghĩa hợp đồng \code{code}, \code{sort_key(candidate)} và phương thức dùng chung \code{order(candidates)}, được hiện thực bởi hai lớp cụ thể \code{FefoAllocationStrategy} và \code{FifoAllocationStrategy}, quản lý qua \code{AllocationStrategyRegistry} (\code{DEFAULT_ALLOCATION_REGISTRY}). Hàm \code{recommend_fifo_fefo_allocation()} nhận \code{registry} tùy chọn và ủy quyền hoàn toàn qua \code{active_registry.get(strategy).order(eligible)} -- đạt chuẩn nguyên lý Đóng/Mở (OCP): bổ sung chiến lược mới (ví dụ \texttt{LIFO}) chỉ cần kế thừa \code{AllocationStrategy} và đăng ký vào Registry mà không sửa hàm/lớp cũ (đã chứng minh bằng kiểm thử đơn vị tại \code{test_oop_strategies_and_security_unit.py}).
+  \item \textbf{Chiến lược xuất báo cáo đa hình (\code{ReportExportStrategy}):} Trong \code{backend/app/infrastructure/exporters.py} (L181--264), lớp trừu tượng \code{ReportExportStrategy(ABC)} định nghĩa \code{format_code}, \code{media_type}, \code{file_extension}, \code{export()}, được cài đặt bởi \code{ExcelExportStrategy} và \code{PdfExportStrategy} đăng ký trong \code{ReportExportRegistry} (\code{DEFAULT_EXPORT_REGISTRY}). Cả \code{_maybe_export()} và \code{export_audit_logs()} trong \code{intelligence.py} đều phân phối đa hình qua \code{DEFAULT_EXPORT_REGISTRY.get(fmt)} thay vì rẽ nhánh \texttt{if/elif}.
+  \item \textbf{Định dạng log đa hình \& Functional Strategy:} Giao diện \texttt{logging.Formatter} với \texttt{JsonLogFormatter} và \texttt{ConsoleLogFormatter} (\code{backend/app/core/logging.py}, L62--102, minh họa tại Hình~\ref{fig:pattern-observer-factory}); song song đó, \code{forecast_demand_auto()} (\code{inventory_intelligence_solvers.py}, L443) chạy đối chứng backtest và tự chọn giữa 3 hàm chiến lược dự báo \code{_fit_ewma}, \code{_fit_holt_damped}, \code{_fit_croston_sba}; \code{send_email()} (\code{email_service.py}, L139) chọn kênh gửi \texttt{smtp}, \texttt{dev\_sink} hoặc \texttt{disabled}.
+\end{itemize}
+
+\includeDiagram{15_pattern_strategy_ocp}{Sơ đồ lớp Mẫu GoF Strategy + Open/Closed Registry cho Phân bổ xuất kho và Xuất báo cáo}{fig:pattern-strategy-ocp}
+\FloatBarrier
+
+\codecite{\code{backend/app/domain/solvers/optimization_solvers.py}, \code{AllocationStrategy} \& \code{AllocationStrategyRegistry (L42--112)}}
+\begin{lstlisting}[language=Python,caption={Mẫu GoF Strategy + Registry chuẩn OCP cho phân bổ xuất kho FEFO/FIFO}]
+class AllocationStrategy(ABC):
+    """Abstract GoF Strategy defining deterministic allocation priority ordering."""
+
+    @property
+    @abstractmethod
+    def code(self) -> str:
+        """Canonical strategy identifier (e.g. 'FEFO', 'FIFO')."""
+
+    @abstractmethod
+    def sort_key(self, candidate: AllocationCandidate) -> tuple[Any, ...]:
+        """Return deterministic sort key for an eligible stock candidate."""
+
+    def order(self, candidates: list[AllocationCandidate]) -> list[AllocationCandidate]:
+        """Return a new list of candidates ordered by this strategy without mutating input."""
+        return sorted(candidates, key=self.sort_key)
+
+
+class FefoAllocationStrategy(AllocationStrategy):
+    @property
+    def code(self) -> str:
+        return "FEFO"
+
+    def sort_key(self, candidate: AllocationCandidate) -> tuple[Any, ...]:
+        return (
+            candidate.expiry_date is None,
+            candidate.expiry_date or date.max,
+            candidate.received_at,
+            candidate.bin_code,
+        )
+
+
+class FifoAllocationStrategy(AllocationStrategy):
+    @property
+    def code(self) -> str:
+        return "FIFO"
+
+    def sort_key(self, candidate: AllocationCandidate) -> tuple[Any, ...]:
+        return (candidate.received_at, candidate.bin_code)
+\end{lstlisting}
+
+\paragraph{4. Mixin Composition \& Decorator / Middleware Chain (Nhóm Cấu trúc -- Structural):}
+\begin{itemize}[leftmargin=1.6em]
+  \item Các lớp Mixin ORM (\texttt{UUIDPrimaryKeyMixin}, \texttt{CreatedAtMixin}, \texttt{TimestampMixin}, Hình~\ref{fig:oop-exceptions-mixins}) kết hợp với \texttt{Base} loại bỏ lặp mã định nghĩa cột khóa và dấu thời gian trên 76 thực thể.
+  \item Chuỗi HTTP Middleware (\texttt{CORSMiddleware} $\rightarrow$ \texttt{attach\_observability\_and\_security\_headers} trong \nolinkurl{main.py}) cùng chuỗi FastAPI \texttt{Depends} (\texttt{get\_current\_active\_user} $\rightarrow$ \texttt{require\_permissions} $\rightarrow$ \texttt{enforce\_warehouse\_scope} $\rightarrow$ \texttt{enforce\_maker\_checker}) tách biệt hoàn toàn các mối quan tâm cắt ngang (\textit{cross-cutting concerns}) khỏi hàm xử lý nghiệp vụ.
+\end{itemize}
+
+\includeDiagram{16_pattern_observer_factory}{Sơ đồ lớp Mẫu Observer (WebSocket Pub/Sub), Logging Strategy và Application/Dependency Factories}{fig:pattern-observer-factory}
+\FloatBarrier
+
+\paragraph{5. Mẫu Kiến trúc Doanh nghiệp (Architectural Patterns) \& Ghi chú về Singleton:}
+Hệ thống áp dụng xuyên suốt mẫu \textbf{Unit of Work + Canonical Lock Ordering} (\texttt{AsyncSession} kết hợp \texttt{lock\_stocks\_canonical}) và mẫu \textbf{Append-Only Event Ledger \& Outbox} (\texttt{BatchEvent}, \texttt{AuditLog}, \texttt{ScanVerification}, \texttt{NotificationOutbox}). Các thể hiện dùng chung phạm vi tiến trình như \texttt{ws\_manager}, \texttt{settings\_cache}, \texttt{metrics\_registry}, \texttt{dev\_email\_sink} và \texttt{get\_settings()} (\texttt{@lru\_cache}) đóng vai trò bộ đăng ký dùng chung (Singleton/Registry) và \textit{không} được tính là mẫu GoF đa hình khi đánh giá thiết kế hướng đối tượng.
+
+\section{Đánh giá thiết kế}
+\label{sec:design-evaluation}
+
+Đánh giá khách quan kiến trúc hiện tại của SmartWMS 3D cho thấy hệ thống có nhiều điểm mạnh thực tiễn ở mức kỹ nghệ hệ thống, đồng thời vẫn tồn tại \textbf{4 hạn chế rõ rệt về thiết kế hướng đối tượng (OOP/SOLID)} cần nhìn nhận thẳng thắn.
+
+\subsection{Ưu điểm nổi bật}
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Toàn vẹn dữ liệu ACID đa lớp rất cao:} Kết hợp đồng bộ giữa giao dịch \texttt{AsyncSession}, khóa thứ tự chuẩn \texttt{lock\_stocks\_canonical} (13 điểm gọi trên 5 module), thứ tự khóa 3 cấp \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin}, cùng 158 khóa ngoại, 185 \texttt{CheckConstraint} và 34 trigger PostgreSQL giúp triệt tiêu gần như hoàn toàn rủi ro âm tồn, deadlock và sửa đổi lịch sử sổ cái.
+  \item \textbf{Tầng Domain Solvers thuần khiết, dễ kiểm thử:} Hai tệp solver tối ưu và phân tích tồn kho (1.716 dòng, 13 frozen dataclasses) hoàn toàn tách rời khỏi HTTP và CSDL, tạo nền tảng tin cậy cho bộ kiểm thử đơn vị nhanh và xác định.
+  \item \textbf{Khả năng thu gọn/mở rộng linh hoạt bằng 7 Feature Flags:} Cho phép vận hành hệ thống ở hai cấu hình Lean Core (150 thao tác API) và Full Enterprise (223 thao tác API) chỉ qua biến môi trường, không phải phân nhánh mã nguồn.
+  \item \textbf{Hạ tầng gọn nhẹ, bảo mật Zero-Trust:} Không cần Redis hay Celery nhưng vẫn đạt được đồng bộ WebSocket đa worker (\texttt{LISTEN/NOTIFY}), giới hạn tốc độ phân tán (\texttt{UNLOGGED rate\_limit\_buckets}), xoay vòng Refresh Token phát hiện tái sử dụng và chống Excel Formula Injection.
+\end{enumerate}
+
+\subsection{Bốn hạn chế OOP/SOLID thực tế và nguyên nhân}
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Chưa đạt nguyên lý đảo ngược phụ thuộc (DIP) ở tầng Dịch vụ (Functional Services, không có \texttt{IRepository}):} Toàn bộ 15 module trong \nolinkurl{backend/app/application/services/} được cài đặt dưới dạng hàm cấp module (0 lớp Service, 0 giao diện \texttt{IRepository}/\texttt{Protocol}) thao tác trực tiếp trên SQLAlchemy \texttt{AsyncSession}. Thiết kế này nhanh gọn với FastAPI nhưng gây khó khăn khi muốn thay thế tầng lưu trữ hoặc viết Unit Test cô lập tầng Service mà không cần PostgreSQL (dù tầng Domain/Security/Exporters đã đạt 24 Unit Test thuần không DB).
+  \item \textbf{Rò rỉ tầng truy cập dữ liệu lên Router và hiện tượng God Router (\texttt{intelligence.py}):} Có 5/15 router chứa truy vấn SQLAlchemy trực tiếp, nổi bật nhất là \nolinkurl{backend/app/api/v1/routers/intelligence.py} dài 1.522 dòng với 41 lượt truy vấn, gánh đồng thời 6 trách nhiệm (Dashboard, 6 Báo cáo, Alerts, Audit Logs, Settings và Optimization) -- vi phạm nguyên lý Đơn trách nhiệm (SRP).
+  \item \textbf{Chưa tách mẫu GoF State đa hình cho máy trạng thái đơn hàng và điều phối tối ưu:} Dù hai cụm \code{AllocationStrategy} và \code{ReportExportStrategy} đã được chuẩn hóa theo mẫu GoF Strategy + Registry đạt OCP, máy trạng thái của \texttt{InboundOrder}, \texttt{OutboundOrder}, \texttt{StockTransfer} và nhánh điều phối 4 thuật toán trong \nolinkurl{optimization_service.py:run_optimization(L339--640)} vẫn dựa trên so sánh chuỗi trạng thái và cấu trúc \texttt{if/elif}.
+  \item \textbf{Phụ thuộc trực tiếp đồng hồ hệ thống trong tầng Application Services:} Dù lỗi trôi thời gian (\textit{Time-Drift}) ở dữ liệu mẫu và bộ test đã được xử lý triệt để bằng mốc động \texttt{\_resolve\_seed\_clock(reference\_utc)} trong \nolinkurl{backend/scripts/seed_data.py} và lọc cửa sổ 30 ngày trong \nolinkurl{test_phase2_streamlining.py} (giúp đạt 105/105 Pytest PASS), các hàm dịch vụ cốt lõi (\texttt{operations\_service.py}, \texttt{warehouse\_service.py}, \texttt{analytics\_etl\_service.py}) vẫn gọi trực tiếp \texttt{date.today()} và \texttt{datetime.now(UTC)} thay vì tiêm giao diện \texttt{IClock}. Đây là hạng mục refactor ưu tiên cao được đề xuất tại Chương 8.2.
+\end{enumerate}

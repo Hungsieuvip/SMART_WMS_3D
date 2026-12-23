@@ -1,0 +1,125 @@
+\chapter{Hướng dẫn chạy chương trình}
+\label{app:run-guide}
+
+Phụ lục này hướng dẫn chi tiết ba cách khởi chạy và kiểm tra nhanh hệ thống SmartWMS 3D: (1) từ bản đóng gói Docker Compose trên máy sạch, (2) trực tiếp từ mã nguồn cho phát triển cục bộ, và (3) chạy bộ kiểm thử tự động cùng xác minh API/tài khoản demo.
+
+\section{Cách 1: Khởi chạy từ bản đóng gói Docker Compose (Clean-Room)}
+
+\textbf{Yêu cầu tiên quyết:} Máy đã cài đặt Docker Engine và Docker Compose v2 (\texttt{docker compose version}), cùng các cổng trống mặc định \texttt{3000}, \texttt{8000} và \texttt{5433}.
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Tạo tệp cấu hình môi trường \code{.env} và sinh khóa bí mật sản xuất:}
+  \begin{lstlisting}[language=bash,caption={Chuẩn bị tệp cấu hình môi trường từ .env.example cho Docker Compose}]
+cp .env.example .env
+# Sinh khoa bi mat manh (>= 32 ky tu cho JWT va >= 16 ky tu cho QR HMAC):
+openssl rand -hex 32   # Gan cho JWT_SECRET_KEY trong .env
+openssl rand -hex 24   # Gan cho QR_HMAC_SECRET trong .env
+# Doi POSTGRES_PASSWORD khoi gia tri mac dinh trong .env
+  \end{lstlisting}
+  \textit{Lưu ý:} Vì \code{docker-compose.yml} đặt mặc định \code{DOCKER_APP_ENV=production}, bộ kiểm định \code{Settings.validate_security_posture} sẽ chủ động từ chối khởi động nếu \code{JWT_SECRET_KEY} hoặc \code{QR_HMAC_SECRET} vẫn chứa chuỗi mẫu \texttt{change-me}.
+
+  \item \textbf{Khởi tạo PostgreSQL, chạy di trú có kiểm soát (Advisory Lock) và nạp dữ liệu mẫu:}
+  \begin{lstlisting}[language=bash,caption={Khởi tạo CSDL và khởi chạy toàn bộ 6 dịch vụ bằng Makefile / Docker Compose}]
+# Cach dung Makefile:
+make docker-init
+make docker-up
+
+# Hoac goi truc tiep Docker Compose:
+docker compose up -d postgres
+docker compose --profile init run --rm db-init
+docker compose up -d --build
+  \end{lstlisting}
+
+  \item \textbf{Kiểm tra trạng thái dịch vụ và truy cập giao diện:}
+  \begin{lstlisting}[language=bash,caption={Kiểm tra trạng thái container và endpoint sức khỏe sau khi khởi chạy}]
+docker compose ps
+curl -sf http://localhost:8000/api/v1/health
+curl -sf http://localhost:8000/api/v1/health/ready
+curl -sf http://localhost:3000/nginx-health
+  \end{lstlisting}
+  Sau khi các container báo \texttt{healthy}, truy cập ứng dụng tại \url{http://localhost:3000}. Để dừng và thu hồi container, chạy \code{make docker-down} (hoặc \code{docker compose down -v} nếu muốn xóa cả volume dữ liệu PostgreSQL).
+\end{enumerate}
+
+\section{Cách 2: Khởi chạy trực tiếp từ mã nguồn (Local Development)}
+
+\textbf{Yêu cầu tiên quyết:} Python $\ge$ 3.11 (khuyến nghị 3.12), Node.js 20/22 LTS, PostgreSQL 16 đang chạy cục bộ và gói phông \code{fonts-dejavu-core} (nếu chạy trên Linux để xuất PDF tiếng Việt UTF-8).
+
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Thiết lập Backend, chạy 6 Alembic migrations và nạp dữ liệu mẫu:}
+  \begin{lstlisting}[language=bash,caption={Cài đặt môi trường ảo Python, di trú CSDL và chạy FastAPI Uvicorn cục bộ}]
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -e ".[dev]"
+
+# Di tru luoc do 76 bang & nap du lieu mau (5.675 dong):
+.venv/bin/alembic upgrade head
+.venv/bin/python -m scripts.seed_data
+
+# Khoi chay API server (cong 8000) & Swagger Docs tai /docs:
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+  \end{lstlisting}
+  \textit{Tùy chọn:} Khởi chạy tiến trình nền \code{wms_worker} ở terminal riêng bằng lệnh \code{.venv/bin/python -m app.worker} (chạy chu kỳ 900 giây mặc định).
+
+  \item \textbf{Thiết lập và khởi chạy giao diện Frontend (Vite Dev Server):}
+  \begin{lstlisting}[language=bash,caption={Cài đặt gói Node.js và chạy máy chủ phát triển Vite Frontend}]
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173
+  \end{lstlisting}
+  Truy cập giao diện phát triển tại \url{http://localhost:5173} (Swagger OpenAPI tại \url{http://127.0.0.1:8000/docs}).
+
+  \item \textbf{Bật chế độ Full Enterprise (tùy chọn):} Mặc định cả 7 Feature Flags đều là \texttt{false} (\textbf{Lean Core WMS}). Để kích hoạt thêm các phân hệ mở rộng, đặt đồng bộ giá trị \texttt{true} cho cặp biến \code{FEATURE_*} và \code{VITE_FEATURE_*} tương ứng trong tệp \code{.env} (xem danh sách đầy đủ trong \code{.env.example}, dòng 81--98) rồi khởi động lại Backend và Frontend.
+\end{enumerate}
+
+\section{Cách 3: Chạy bộ kiểm thử tự động và kiểm tra nhanh tài khoản demo}
+
+\subsection{Thực thi phân tích tĩnh và bộ kiểm thử}
+
+\begin{lstlisting}[language=bash,caption={Bộ lệnh kiểm tra tĩnh, kiểm thử tự động Backend/Frontend và kiểm chứng sao lưu}]
+# 1. Backend: lint, typecheck va 97 ca Pytest (yeu cau CSDL wms_test_db)
+cd backend
+.venv/bin/ruff check app scripts tests
+.venv/bin/mypy app
+.venv/bin/pytest -v --tb=short
+
+# 2. Frontend: TypeScript strict typecheck, 52 ca Vitest va build san xuat
+cd ../frontend
+npm run typecheck
+npm run test
+npm run build
+
+# 3. Kiem thu trinh duyet E2E Playwright (khi Backend :8000 & Frontend :5173 dang chay)
+npx playwright install chromium
+npm run test:e2e
+
+# 4. Sao luu & kiem chung phuc hoi PostgreSQL voi SHA-256
+cd ..
+./scripts/backup_db.sh
+./scripts/verify_backup_restore.sh
+\end{lstlisting}
+
+\subsection{Danh sách 7 tài khoản demo kiểm tra nhanh}
+
+Tất cả 7 tài khoản khởi tạo bởi \code{backend/scripts/seed_data.py} đều dùng chung mật khẩu \texttt{Password123!} để thuận tiện kiểm tra phân quyền RBAC trên giao diện (Bảng~\ref{tab:demo-accounts}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Danh sách 7 tài khoản kiểm tra nhanh sau khi nạp dữ liệu mẫu}
+  \label{tab:demo-accounts}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{3.9cm} c >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Tên đăng nhập} & \textbf{Vai trò RBAC} & \textbf{Số quyền} & \textbf{Kịch bản kiểm tra nhanh tiêu biểu} \\
+    \midrule
+    \code{admin_sys} & \code{SUPER_ADMIN} & 86/86 & Quản trị người dùng, vai trò, gán phạm vi kho, cấu hình hệ thống. \\
+    \code{mgr_kho} & \code{WAREHOUSE_MANAGER} & 66/86 & Duyệt nhập/xuất/điều chuyển, duyệt thu hồi lô, chỉnh bố cục 3D, tối ưu Slotting. \\
+    \code{ctrl_tonkho} & \code{INVENTORY_CONTROLLER} & 40/86 & Tạo điều chỉnh tồn, lập kiểm kê Cycle Count, xem báo cáo \& 3D Twin. \\
+    \code{staff_nhap} & \code{RECEIVING_STAFF} & 23/86 & Tạo phiếu nhập, tiếp nhận sinh lô/QR, thực thi Split Putaway. \\
+    \code{staff_xuat} & \code{PICKING_DISPATCH_STAFF} & 19/86 & Thực thi Pick Tasks, xuất kho (Dispatch), thực hiện điều chuyển. \\
+    \code{qc_vien} & \code{QC_INSPECTOR} & 23/86 & Kiểm định chất lượng QC (\texttt{PASS}/\texttt{CONDITIONAL}/\texttt{FAIL}), khởi tạo thu hồi lô. \\
+    \code{auditor_xem} & \code{VIEWER_AUDITOR} & 20/86 & Chỉ đọc toàn hệ thống, đọc \code{audit_logs}, xuất 6 báo cáo Excel/PDF. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

@@ -1,0 +1,624 @@
+\chapter{Cài đặt các chức năng chính}
+
+Chương này trình bày chi tiết cách hiện thực hóa các luồng nghiệp vụ cốt lõi của SmartWMS 3D trên nền FastAPI, SQLAlchemy 2.0 Async, PostgreSQL 16 và React 18 / TypeScript / Three.js~\cite{fastapi,sqlalchemy,postgresql,react,typescript,threejs}. Mọi tên lớp, hàm, đường dẫn tệp và đoạn mã nguồn trích dẫn đều được đọc nguyên văn từ kho mã nguồn hiện tại.
+
+\section{Luồng tích hợp cốt lõi giữa các phân hệ}
+\label{sec:core-integration-flows}
+
+Thay vì hoạt động rời rạc theo từng màn hình CRUD, các phân hệ nghiệp vụ trong SmartWMS 3D được kết nối khép kín qua sổ cái tồn kho (\texttt{inventory\_stocks}), sổ cái sự kiện lô bất biến (\texttt{batch\_events}), nhật ký kiểm toán (\texttt{audit\_logs}) và kênh đồng bộ thời gian thực WebSocket hậu giao dịch (\textit{post-commit}).
+
+\subsection{Luồng Nhập kho $\rightarrow$ QC $\rightarrow$ Putaway $\rightarrow$ Tồn kho $\rightarrow$ WebSocket 3D}
+
+Chu trình nhập hàng (đã đặc tả tuần tự tại Hình~\ref{fig:seq-inbound-qc}--\ref{fig:seq-putaway-3d-sync} và máy trạng thái tại Hình~\ref{fig:state-batch-inbound}) liên kết 4 phân hệ (\texttt{operations\_service.py}, \texttt{batch\_inventory\_service.py}, \texttt{scan\_service.py}, \texttt{connection\_manager.py}) cùng giao diện 3D (\texttt{useWarehouseWebSocket.ts} và \texttt{InstancedBinsMesh.tsx}):
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Khởi tạo và tiếp nhận tại vùng Staging (\texttt{UC-05}, \texttt{UC-06}):} Nhân viên nhập kho tạo phiếu ở trạng thái \texttt{DRAFT} và xác nhận sang \texttt{CONFIRMED}. Khi hàng cập bến, hàm \code{receive_inbound_order()} (\code{operations_service.py}, L127) kiểm tra dung sai nhập dư (\texttt{BR-12}) dựa trên khóa \texttt{inbound\_over\_tolerance\_pct} trong \texttt{system\_settings} (vượt ngưỡng ném \texttt{UnprocessableEntityException} 422), tạo bản ghi \texttt{Batch} mới với mã QR ký HMAC-SHA256 (\code{generate_batch_qr_token()}, \code{qr_tokens.py}, L11), cộng tồn vào \texttt{Staging Bin} (tăng đồng thời \texttt{qty\_on\_hand} và \texttt{qty\_quarantined} nếu sản phẩm yêu cầu QC, hoặc để sẵn sàng nếu miễn QC), đồng thời ghi nhận sự kiện \texttt{RECEIVED} vào \texttt{batch\_events}.
+  \item \textbf{Cổng kiểm định chất lượng (\texttt{UC-07}, \texttt{BR-08}):} Kiểm định viên gọi \code{create_qc_inspection()} (\code{operations_service.py}, L475) để chấm \texttt{PASS}, \texttt{CONDITIONAL\_PASS} (đạt một phần: tách lô hoặc giải phóng phần đạt, giữ lại phần lỗi trong \texttt{qty\_quarantined}) hoặc \texttt{FAIL} (chuyển trạng thái lô sang \texttt{QUARANTINED}). Trong tình huống đặc biệt, quản lý kho có thể gọi \code{override_qc_inspection()} (L641) dưới sự kiểm soát bắt buộc của \code{enforce_maker_checker()} (\texttt{BR-15}) nhằm đồng bộ lại chính xác \texttt{qty\_quarantined} và \texttt{Batch.status}.
+  \item \textbf{Xếp kệ tách dòng (\texttt{UC-08}, \texttt{BR-05}--\texttt{BR-07}):} Hàm \code{putaway_inbound_order()} (\code{operations_service.py}, L334) yêu cầu lô phải ở trạng thái \texttt{RELEASED}, tùy chọn đối chiếu bằng chứng quét mã vạch/QR hiện trường qua \code{enforce_operational_scan_proof()} (\code{scan_service.py}, L480), sau đó thực thi nghiêm ngặt thứ tự khóa toàn cục: khóa \texttt{InboundOrder} $\rightarrow$ duyệt các vị trí đích theo \texttt{to\_bin\_id} tăng dần gọi \code{validate_bin_putaway()} (khóa \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin}) $\rightarrow$ gọi một lượt \code{lock_stocks_canonical()} cho toàn bộ cặp \texttt{(bin\_id, batch\_id)} nguồn và đích. Khi hoàn tất ghi \texttt{PUTAWAY} vào \texttt{batch\_events} và gọi \texttt{await session.commit()}, hàm kích hoạt \code{ws_manager.broadcast_warehouse()}.
+  \item \textbf{Đồng bộ 3D Digital Twin hậu giao dịch (\texttt{UC-16}, \texttt{BR-16}):} \code{broadcast_warehouse()} tăng đơn điệu \texttt{warehouses.scene\_sequence} trong PostgreSQL và phát thông điệp \texttt{pg\_notify('wms\_events', payload)} tới tất cả Uvicorn workers. Trình duyệt đang mở Bản sao số 3D nhận gói tin qua \code{useWarehouseWebSocket.ts} và lập tức gọi \code{qc.invalidateQueries(["digital-twin-scene", warehouseId])} để tải lại trạng thái chuẩn từ CSDL và cập nhật ma trận/màu sắc 288 ô kệ bằng \texttt{InstancedBinsMesh}.
+\end{enumerate}
+
+\subsection{Luồng Xuất kho FEFO/FIFO $\rightarrow$ Pick Tasks $\rightarrow$ Dispatch $\rightarrow$ Báo cáo \& Kiểm toán}
+
+Chu trình xuất kho (đã mô hình hóa tuần tự tại Hình~\ref{fig:seq-outbound-fefo-pick} và trạng thái tại Hình~\ref{fig:state-outbound-transfer}) bảo đảm nguyên tắc xuất trước lô cận hạn (\texttt{BR-09}) và tính bất biến sổ cái (\texttt{BR-03}, \texttt{BR-04}):
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Tạo, duyệt và phân bổ tự động (\texttt{UC-10}):} Sau khi phiếu xuất được phê duyệt (\texttt{APPROVED}), hàm \code{allocate_outbound_order()} (\code{operations_service.py}, L907) chỉ truy vấn các lô \texttt{Batch.status == "RELEASED"} còn hạn sử dụng (\texttt{expiry\_date IS NULL OR expiry\_date > today}) và còn tồn khả dụng dương, sắp xếp theo \texttt{expiry\_date ASC NULLS LAST, received\_at ASC, bin.code ASC} (nếu \texttt{FEFO}) hoặc \texttt{received\_at ASC, bin.code ASC} (nếu \texttt{FIFO}). Toàn bộ ứng viên của mọi dòng hàng được khóa trong một lượt \code{lock_stocks_canonical()} duy nhất trước khi tăng \texttt{qty\_reserved}, sinh các \texttt{PickTask} và ghi sự kiện \texttt{RESERVED}.
+  \item \textbf{Thực thi nhặt hàng và xử lý thiếu hàng (\texttt{UC-11}, \texttt{BR-13}):} Nhân viên soạn hàng bắt đầu (\code{start_pick_task()}, L1050 -- có thể bật yêu cầu quét QR xác thực) và hoàn tất từng tác vụ (\code{complete_pick_task()}, L1101). Nếu số lượng nhặt thực tế nhỏ hơn \texttt{qty\_to\_pick}, tác vụ chuyển sang \texttt{SHORT\_PICKED} và giải phóng ngay phần \texttt{qty\_reserved} không nhặt được để trả lại tồn khả dụng cho các đơn khác.
+  \item \textbf{Xuất kho, chuyển trạng thái cạn lô và đối soát báo cáo (\texttt{UC-11}, \texttt{UC-22}):} Hàm \code{dispatch_outbound_order()} (L1209) chặn xuất nếu còn tác vụ \texttt{PENDING}/\texttt{IN\_PROGRESS}, trừ đồng thời \texttt{qty\_on\_hand} và \texttt{qty\_reserved}, ghi sự kiện \texttt{DISPATCHED}, thực hiện \texttt{await session.flush()} bắt buộc (do phiên làm việc cấu hình \texttt{autoflush=False}) trước khi tổng hợp lại tồn lô để tự động chuyển \texttt{Batch.status} sang \texttt{DEPLETED} nếu tồn bằng 0, đồng bộ \texttt{SalesOrder} (nếu liên kết) và phát sự kiện \texttt{OUTBOUND\_DISPATCHED}. Dữ liệu sau commit phản ánh tức thời trên 6 báo cáo (\texttt{BC-01}--\texttt{BC-06}) tại \code{intelligence.py}, hỗ trợ xuất Excel đã khử công thức độc hại theo chuẩn OWASP (\code{_safe_excel_cell()} trong \code{exporters.py}, L65)~\cite{owasp-csv,openpyxl} và PDF tiếng Việt UTF-8 nhúng phông \texttt{DejaVuSans} (\code{export_rows_to_pdf()}, L110)~\cite{reportlab}.
+\end{enumerate}
+
+\subsection{Luồng Điều chuyển 2 pha và Kiểm kê định kỳ}
+
+Hai phân hệ duy trì độ chính xác tồn kho nội bộ hoạt động theo cùng kỷ luật ACID (xem vòng đời \texttt{StockTransfer} tại Hình~\ref{fig:state-outbound-transfer}):
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Điều chuyển kho 2 pha (\texttt{UC-12}, \texttt{BR-14}):} \code{approve_stock_transfer()} (\code{operations_service.py}, L1407) áp dụng Maker--Checker; \code{dispatch_stock_transfer()} (L1460) khóa và giữ chỗ tồn tại Bin nguồn chuyển trạng thái \texttt{IN\_TRANSIT}; \code{complete_stock_transfer()} (L1579) kiểm định sức chứa Bin đích qua \code{validate_bin_putaway()}, cộng phần thực nhận vào đích, trừ tồn tại nguồn và tự động hạch toán chênh lệch (nếu \texttt{received\_qty < quantity}) bằng sự kiện \texttt{TRANSIT\_LOSS} cùng bản ghi kiểm toán, bảo toàn tuyệt đối tổng lượng hàng.
+  \item \textbf{Kiểm kê định kỳ (\texttt{UC-25}):} \code{cycle_count_service.py} tổ chức kế hoạch theo kho/zone/nhóm ABC (\code{create_plan()}, L130), cho phép đóng băng ô kệ (\texttt{freeze\_bins}), ghi nhận số đếm mù (\textit{blind count}) hai vòng khi lệch ngưỡng dung sai, tính chỉ số chính xác tồn kho (\textit{Inventory Accuracy -- IRA}) và chỉ sinh bút toán điều chỉnh chính thức sau khi quản lý duyệt phiên (\code{approve_session()}, L726) với Maker--Checker.
+\end{itemize}
+
+\section{Luồng xử lý tiêu biểu theo từng ca sử dụng chính}
+\label{sec:uc-implementations}
+
+Mục này trích dẫn và phân tích sáu cơ chế cài đặt trọng tâm đại diện cho các bài toán kỹ thuật khó nhất của hệ thống.
+
+\subsection{Khóa dòng tồn kho theo thứ tự chuẩn chống Deadlock (\texttt{BR-02})}
+
+Trong môi trường đa giao dịch đồng thời (nhiều nhân viên cùng xuất kho, putaway hoặc điều chuyển qua lại giữa các ô kệ), việc khóa các bản ghi \texttt{inventory\_stocks} theo thứ tự tùy ý sẽ gây ra deadlock vòng lặp AB--BA. Hàm \code{lock_stocks_canonical()} giải quyết triệt để vấn đề bằng cách khử trùng lặp và sắp xếp toàn bộ tập cặp \texttt{(bin\_id, batch\_id)} theo thứ tự từ điển tăng dần trước khi phát một câu lệnh \texttt{SELECT ... FOR UPDATE} duy nhất kèm tùy chọn \texttt{populate\_existing=True} để làm mới bộ đệm danh tính ORM tránh đọc dữ liệu cũ. Hàm này được gọi tại \textbf{13 vị trí trên 5 module service} (\code{operations_service.py} [8], \code{cycle_count_service.py} [2], \code{batch_inventory_service.py} [1], \code{analytics_etl_service.py} [1], \code{workflow_service.py} [1]).
+
+\codecite{\code{backend/app/application/services/batch_inventory_service.py}, \code{lock_stocks_canonical (L222--242)}}
+\begin{lstlisting}[language=Python,caption={Hàm khóa dòng tồn kho theo thứ tự chuẩn \texttt{(bin\_id ASC, batch\_id ASC)} chống Deadlock}]
+async def lock_stocks_canonical(
+    session: AsyncSession, pairs: list[tuple[uuid.UUID, uuid.UUID]]
+) -> dict[tuple[uuid.UUID, uuid.UUID], InventoryStock]:
+    """BR-02: Acquire batched row-level FOR UPDATE locks in canonical (bin_id ASC, batch_id ASC) order."""
+    if not pairs:
+        return {}
+    ordered = sorted(set(pairs), key=lambda p: (str(p[0]), str(p[1])))
+    rows = (
+        (
+            await session.execute(
+                select(InventoryStock)
+                .where(tuple_(InventoryStock.bin_id, InventoryStock.batch_id).in_(ordered))
+                .order_by(InventoryStock.bin_id.asc(), InventoryStock.batch_id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {(stk.bin_id, stk.batch_id): stk for stk in rows}
+\end{lstlisting}
+
+\subsection{Kiểm tra Putaway, tải trọng 3 cấp và chính sách đơn lô (\texttt{UC-08}, \texttt{BR-05}--\texttt{BR-07})}
+
+Để loại trừ lỗi cạnh tranh \textit{Time-of-Check to Time-of-Use (TOCTOU)} khi hai giao dịch cùng xếp hàng vào hai Bin khác nhau trên cùng một tầng (\texttt{Level}) hoặc cùng một dãy kệ (\texttt{Rack}), hàm \code{validate_bin_putaway()} áp dụng phân cấp khóa cha--con xác định \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin} bằng \texttt{FOR UPDATE} trước khi tính tổng trọng lượng/thể tích. Tiếp đó, hàm tuần tự kiểm tra: (i) trạng thái Bin không thuộc \texttt{BLOCKED/MAINTENANCE/FULL}; (ii) tương thích loại lưu trữ giữa sản phẩm và Zone (\texttt{BR-06}); (iii) chính sách đơn lô \texttt{allow\_mixed\_batches} (\texttt{BR-07}, ném \texttt{ConflictException} mã \texttt{MIXED\_BATCH\_NOT\_ALLOWED}); và (iv) tải trọng/thể tích ở cả 3 cấp Bin, Level, Rack (\texttt{BR-05}).
+
+\codecite{\code{backend/app/application/services/batch_inventory_service.py}, \code{validate_bin_putaway (L116--219)}}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Kiểm tra khóa phân cấp Rack--Level--Bin, tương thích lưu trữ, đơn lô và tải trọng 3 cấp}]
+async def validate_bin_putaway(
+    session: AsyncSession,
+    *,
+    bin_id: uuid.UUID,
+    product: Product,
+    batch_id: uuid.UUID,
+    quantity: Decimal,
+    check_storage_type: bool = True,
+) -> WarehouseBin:
+    """Enforce BR-05 (3-tier capacity), BR-06 (storage compatibility), BR-07 (single-batch).
+
+    Global Lock Hierarchy (M0): acquires FOR UPDATE on Rack -> Level -> Bin before any
+    InventoryStock locks to eliminate AB-BA deadlocks and 3-tier capacity TOCTOU races.
+    """
+    bn = await session.scalar(
+        select(WarehouseBin)
+        .where(WarehouseBin.id == bin_id)
+        .options(joinedload(WarehouseBin.level).joinedload(WarehouseLevel.rack).joinedload(WarehouseRack.zone))
+    )
+    if not bn:
+        raise NotFoundException(f"Không tìm thấy Bin {bin_id}.")
+
+    # Lock Rack -> Level -> Bin in deterministic parent-to-child order to eliminate 3-tier load TOCTOU
+    await session.scalar(
+        select(WarehouseRack.id).where(WarehouseRack.id == bn.level.rack_id).with_for_update()
+    )
+    await session.scalar(
+        select(WarehouseLevel.id).where(WarehouseLevel.id == bn.level_id).with_for_update()
+    )
+    bn = await session.scalar(
+        select(WarehouseBin)
+        .where(WarehouseBin.id == bin_id)
+        .options(joinedload(WarehouseBin.level).joinedload(WarehouseLevel.rack).joinedload(WarehouseRack.zone))
+        .with_for_update(of=WarehouseBin)
+        .execution_options(populate_existing=True)
+    )
+    assert bn is not None
+
+    if bn.status in ("BLOCKED", "MAINTENANCE", "FULL"):
+        raise BinCapacityExceededException(f"Bin {bn.code} đang ở trạng thái {bn.status}, không thể xếp hàng.")
+
+    zone = bn.level.rack.zone
+    if check_storage_type and zone.zone_type not in ("STAGING", "QUARANTINE"):
+        if zone.zone_type != product.storage_type:
+            raise ConflictException(
+                f"Sản phẩm loại {product.storage_type} không tương thích với Zone {zone.zone_type} (BR-06).",
+                code="STORAGE_INCOMPATIBILITY",
+            )
+
+    # BR-07: Single-batch policy
+    if not bn.allow_mixed_batches:
+        other_batch = await session.scalar(
+            select(InventoryStock.id).where(
+                InventoryStock.bin_id == bn.id,
+                InventoryStock.batch_id != batch_id,
+                InventoryStock.qty_on_hand > 0,
+            )
+        )
+        if other_batch is not None:
+            raise ConflictException(
+                f"Bin {bn.code} không cho phép trộn nhiều lô (allow_mixed_batches=false, BR-07).",
+                code="MIXED_BATCH_NOT_ALLOWED",
+            )
+
+    # BR-05: 3-tier weight & volume check (Bin, Level, Rack)
+    added_w = quantity * product.unit_weight_kg
+    added_v = quantity * product.unit_volume_m3
+
+    bin_w, bin_v = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(InventoryStock.qty_on_hand * Product.unit_weight_kg), 0),
+                func.coalesce(func.sum(InventoryStock.qty_on_hand * Product.unit_volume_m3), 0),
+            )
+            .select_from(InventoryStock)
+            .join(Product, Product.id == InventoryStock.product_id)
+            .where(InventoryStock.bin_id == bn.id)
+        )
+    ).one()
+    if Decimal(bin_w) + added_w > bn.max_weight_kg or Decimal(bin_v) + added_v > bn.max_volume_m3:
+        raise BinCapacityExceededException(f"Vượt quá tải trọng hoặc thể tích tối đa của Bin {bn.code} (BR-05).")
+
+    lvl_w = await session.scalar(
+        select(func.coalesce(func.sum(InventoryStock.qty_on_hand * Product.unit_weight_kg), 0))
+        .select_from(InventoryStock)
+        .join(Product, Product.id == InventoryStock.product_id)
+        .join(WarehouseBin, WarehouseBin.id == InventoryStock.bin_id)
+        .where(WarehouseBin.level_id == bn.level_id)
+    )
+    if Decimal(lvl_w or 0) + added_w > bn.level.max_load_kg:
+        raise BinCapacityExceededException(f"Vượt tải trọng tầng {bn.level.code} (BR-05).")
+
+    rack_w = await session.scalar(
+        select(func.coalesce(func.sum(InventoryStock.qty_on_hand * Product.unit_weight_kg), 0))
+        .select_from(InventoryStock)
+        .join(Product, Product.id == InventoryStock.product_id)
+        .join(WarehouseBin, WarehouseBin.id == InventoryStock.bin_id)
+        .join(WarehouseLevel, WarehouseLevel.id == WarehouseBin.level_id)
+        .where(WarehouseLevel.rack_id == bn.level.rack_id)
+    )
+    if Decimal(rack_w or 0) + added_w > bn.level.rack.max_load_kg:
+        raise BinCapacityExceededException(f"Vượt tải trọng dãy kệ {bn.level.rack.code} (BR-05).")
+
+    return bn
+\end{lstlisting}
+
+\subsection{Cấp phát xuất kho FEFO/FIFO trong một lượt khóa duy nhất (\texttt{UC-10}, \texttt{BR-09})}
+
+Hàm \code{allocate_outbound_order()} bảo vệ phiếu xuất khỏi phân bổ trùng bằng khóa \texttt{FOR UPDATE} trên bản ghi \texttt{OutboundOrder}, kiểm tra phạm vi kho, kiểm tra trạng thái \texttt{APPROVED}, gom toàn bộ ứng viên tồn kho hợp lệ của tất cả các dòng hàng, rồi gọi \code{lock_stocks_canonical()} đúng một lần cho cả phiếu. Nếu bất kỳ dòng hàng nào không đủ số lượng khả dụng sau khi đọc lại giá trị mới nhất dưới khóa, hàm ném \texttt{InsufficientStockException} khiến toàn bộ giao dịch hoàn tác nguyên tử.
+
+\codecite{\code{backend/app/application/services/operations_service.py}, \code{allocate_outbound_order (L907--981)}}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Phân bổ tồn kho xuất hàng theo chiến lược FEFO/FIFO trong một lượt khóa chuẩn duy nhất}]
+async def allocate_outbound_order(session: AsyncSession, *, actor: CurrentUser, order_id: uuid.UUID) -> dict[str, Any]:
+    """Allocate eligible stock using strict FEFO or FIFO (BR-09, BR-10, BR-02).
+
+    M0 Hardening: Acquires FOR UPDATE on OutboundOrder header and executes a single global
+    canonical stock lock pass across all line items to prevent duplicate allocation & deadlocks.
+    """
+    oo = await session.scalar(
+        select(OutboundOrder)
+        .where(OutboundOrder.id == order_id)
+        .options(selectinload(OutboundOrder.items))
+        .with_for_update(of=OutboundOrder)
+        .execution_options(populate_existing=True)
+    )
+    if not oo:
+        raise NotFoundException("Không tìm thấy phiếu xuất.")
+    enforce_warehouse_scope(actor, oo.warehouse_id)
+    if oo.status != "APPROVED":
+        raise InvalidStateTransitionException(
+            f"Chỉ phân bổ được phiếu xuất ở trạng thái APPROVED (hiện tại: {oo.status})."
+        )
+
+    today = date.today()
+    # Gather all candidate rows across all items first, then lock in ONE canonical pass
+    candidates_by_item: dict[uuid.UUID, list[tuple[InventoryStock, Batch, WarehouseBin]]] = {}
+    all_pairs: list[tuple[uuid.UUID, uuid.UUID]] = []
+    for item in oo.items:
+        stmt = (
+            select(InventoryStock, Batch, WarehouseBin)
+            .join(Batch, Batch.id == InventoryStock.batch_id)
+            .join(WarehouseBin, WarehouseBin.id == InventoryStock.bin_id)
+            .where(
+                InventoryStock.warehouse_id == oo.warehouse_id,
+                InventoryStock.product_id == item.product_id,
+                Batch.status == "RELEASED",
+                (Batch.expiry_date.is_(None)) | (Batch.expiry_date > today),
+                (InventoryStock.qty_on_hand - InventoryStock.qty_reserved - InventoryStock.qty_quarantined) > 0,
+            )
+        )
+        if oo.picking_strategy == "FEFO":
+            stmt = stmt.order_by(Batch.expiry_date.asc().nulls_last(), Batch.received_at.asc(), WarehouseBin.code.asc())
+        else:
+            stmt = stmt.order_by(Batch.received_at.asc(), WarehouseBin.code.asc())
+
+        cands: list[tuple[InventoryStock, Batch, WarehouseBin]] = [
+            (s, b, bn) for s, b, bn in (await session.execute(stmt)).all()
+        ]
+        candidates_by_item[item.id] = cands
+        all_pairs.extend((s.bin_id, s.batch_id) for s, _, _ in cands)
+
+    locked_map = await lock_stocks_canonical(session, all_pairs)
+
+    seq = 1
+    created_tasks: list[dict[str, Any]] = []
+    for item in oo.items:
+        candidates = candidates_by_item[item.id]
+        remaining = item.requested_qty
+        alloc_plan: list[tuple[InventoryStock, Batch, WarehouseBin, Decimal]] = []
+        for s_cand, b_cand, bn_cand in candidates:
+            if remaining <= 0:
+                break
+            stk = locked_map.get((s_cand.bin_id, s_cand.batch_id))
+            if stk is None:
+                continue
+            avail = stk.qty_available
+            if avail <= 0:
+                continue
+            take = min(avail, remaining)
+            alloc_plan.append((stk, b_cand, bn_cand, take))
+            remaining -= take
+
+        if remaining > 0:
+            raise InsufficientStockException(
+                f"Không đủ tồn kho khả dụng hợp lệ (FEFO/FIFO) cho sản phẩm {item.product_id} (thiếu {remaining}).",
+                code="INSUFFICIENT_ELIGIBLE_STOCK",
+            )
+\end{lstlisting}
+
+\subsection{Thu hồi lô khẩn cấp Bước 1 -- Phong tỏa tức thời (\texttt{UC-14}, \texttt{BR-11})}
+
+Khác với nhiều hệ thống chỉ đánh dấu cờ cảnh báo, SmartWMS 3D thực hiện phong tỏa vật lý ngay trong Bước 1 (\code{initiate_batch_recall()}, xem sơ đồ tuần tự Hình~\ref{fig:seq-batch-recall-2step}): khóa lô hàng, khóa và hủy toàn bộ \texttt{PickTask} đang ở trạng thái \texttt{PENDING}/\texttt{IN\_PROGRESS} để hoàn \texttt{qty\_reserved}, rồi chuyển 100\% phần khả dụng (\texttt{stk.qty\_available}) sang \texttt{qty\_quarantined} kèm ghi sự kiện \texttt{RECALL\_HOLD}, nhật ký kiểm toán và phát thông báo WebSocket tới mọi kho bị ảnh hưởng. Khi quản lý kho phê duyệt ở Bước 2 (\code{approve_batch_recall()}, L852), hệ thống kiểm tra Maker--Checker, chuyển \texttt{Batch.status} thành \texttt{RECALLED}, lập đồ thị ảnh hưởng (\texttt{batch\_recall\_impacts}) và tạo cảnh báo mức \texttt{CRITICAL}.
+
+\codecite{\code{backend/app/application/services/batch_inventory_service.py}, \code{initiate_batch_recall (L725--840)}}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Khởi tạo thu hồi lô khẩn cấp Bước 1: hủy PickTask mở và phong tỏa 100\% tồn khả dụng}]
+async def initiate_batch_recall(
+    session: AsyncSession,
+    *,
+    actor: CurrentUser,
+    batch_id: uuid.UUID,
+    severity: str,
+    reason: str,
+    ip: str | None = None,
+    req_id: str | None = None,
+) -> dict[str, Any]:
+    """BR-11 Step 1: Create OPEN recall, cancel open pick tasks, & move 100% stock to quarantined."""
+    batch = await session.scalar(
+        select(Batch).where(Batch.id == batch_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if not batch:
+        raise NotFoundException("Không tìm thấy lô hàng.")
+    await enforce_batch_warehouse_scope(session, actor, batch.id)
+
+    recall_code = f"RCL-{datetime.now(UTC).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+    recall = BatchRecall(
+        recall_code=recall_code,
+        batch_id=batch.id,
+        severity=severity,
+        reason=reason,
+        status="OPEN",
+        initiated_by=actor.id,
+    )
+    session.add(recall)
+    await session.flush()
+
+    # M0 Fix: Lock and cancel any unpicked PickTasks referencing this recalled batch so reserved stock cannot ship
+    open_picks = (
+        (
+            await session.execute(
+                select(PickTask)
+                .where(PickTask.batch_id == batch.id, PickTask.status.in_(("PENDING", "IN_PROGRESS")))
+                .order_by(PickTask.id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    stocks = (
+        (
+            await session.execute(
+                select(InventoryStock)
+                .where(InventoryStock.batch_id == batch.id, InventoryStock.qty_on_hand > 0)
+                .order_by(InventoryStock.bin_id.asc(), InventoryStock.batch_id.asc())
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    stocks_by_bin = {s.bin_id: s for s in stocks}
+    cancelled_picks_count = 0
+    for pt in open_picks:
+        release_qty = pt.qty_to_pick - pt.qty_picked
+        pt.status = "CANCELLED"
+        pt.row_version += 1
+        cancelled_picks_count += 1
+        stk = stocks_by_bin.get(pt.bin_id)
+        if stk and release_qty > 0:
+            stk.qty_reserved = max(Decimal("0"), stk.qty_reserved - release_qty)
+
+    held_total = Decimal("0")
+    affected_warehouses: set[uuid.UUID] = set()
+    for stk in stocks:
+        avail = stk.qty_available
+        if avail > 0:
+            stk.qty_quarantined += avail
+            held_total += avail
+            affected_warehouses.add(stk.warehouse_id)
+            session.add(
+                BatchEvent(
+                    batch_id=batch.id,
+                    event_type="RECALL_HOLD",
+                    from_bin_id=stk.bin_id,
+                    to_bin_id=stk.bin_id,
+                    quantity_delta=Decimal("0"),
+                    reference_type="BATCH_RECALL",
+                    reference_id=recall.id,
+                    actor_id=actor.id,
+                    event_metadata={
+                        "held_qty": str(avail),
+                        "recall_code": recall_code,
+                        "cancelled_picks": cancelled_picks_count,
+                    },
+                )
+            )
+
+    append_audit_log(
+        session,
+        actor=actor,
+        action="RECALL_INITIATE",
+        entity_type="batch_recalls",
+        entity_id=recall.id,
+        new_values={
+            "recall_code": recall_code,
+            "batch_id": str(batch.id),
+            "held_qty": str(held_total),
+            "cancelled_pick_tasks": cancelled_picks_count,
+        },
+        ip_address=ip,
+        request_id=req_id,
+    )
+    await session.commit()
+
+    for wh_id in affected_warehouses:
+        await ws_manager.broadcast_warehouse(
+            wh_id, "BATCH_RECALL_HOLD", {"batch_id": str(batch.id), "recall_code": recall_code}
+        )
+\end{lstlisting}
+
+\subsection{Cưỡng chế phân tách trách nhiệm Maker--Checker (\texttt{BR-15})}
+
+Hàm \code{enforce_maker_checker()} được dùng chung cho mọi điểm phê duyệt nhạy cảm (duyệt điều chỉnh tồn kho, phê duyệt thu hồi lô, duyệt điều chuyển, ghi đè kiểm định QC, duyệt phiên kiểm kê). Hàm đọc trực tiếp cờ cấu hình động \texttt{enforce\_maker\_checker} từ bảng \texttt{system\_settings} (mặc định \texttt{True}), ngăn người khởi tạo tự duyệt bằng ngoại lệ \texttt{MakerCheckerViolationException} (HTTP 403), nhưng vẫn cho phép ngoại lệ khẩn cấp có ghi vết kiểm toán đối với \texttt{SUPER\_ADMIN}.
+
+\codecite{\code{backend/app/api/dependencies/auth.py}, \code{enforce_maker_checker (L281--308)}}
+\begin{lstlisting}[language=Python,caption={Hàm cưỡng chế quy tắc Maker--Checker có hỗ trợ ngoại lệ khẩn cấp cho SUPER\_ADMIN}]
+async def enforce_maker_checker(
+    session: AsyncSession,
+    *,
+    actor: CurrentUser,
+    maker_id: uuid.UUID,
+    allow_super_admin_emergency: bool = True,
+) -> bool:
+    """Enforce BR-15 Maker-Checker segregation of duties.
+
+    Returns True if this is an emergency self-approval by SUPER_ADMIN.
+    """
+    setting = await session.get(SystemSetting, "enforce_maker_checker")
+    if setting is None:
+        enforced = True
+    elif isinstance(setting.value, bool):
+        enforced = setting.value
+    elif isinstance(setting.value, str):
+        enforced = setting.value.strip().lower() not in ("false", "0", "no", "off", "")
+    else:
+        enforced = bool(setting.value)
+    if not enforced:
+        return False
+
+    if actor.id == maker_id:
+        if allow_super_admin_emergency and actor.is_super_admin:
+            return True
+        raise MakerCheckerViolationException()
+    return False
+\end{lstlisting}
+
+\subsection{Kết xuất 3D hiệu năng cao và đồng bộ WebSocket hậu giao dịch (\texttt{UC-16}, \texttt{BR-16})}
+
+Ở tầng giao diện, việc dựng riêng lẻ hàng trăm khối hộp cho từng ô kệ (\texttt{WarehouseBin}) sẽ tạo hàng trăm lời gọi vẽ (\textit{draw calls}) làm giảm tốc độ khung hình. Thành phần \code{InstancedBinsMesh} giải quyết bằng \texttt{THREE.InstancedMesh}~\cite{threejs,r3f}: gom toàn bộ ô kệ vào một \textit{draw call} duy nhất, tái sử dụng đối tượng tĩnh \texttt{dummy} và \texttt{tmpColor} để không gây rác bộ nhớ, tính chiều cao khối hàng theo tỷ lệ lấp đầy thực tế \texttt{occupancy\_pct}, đồng thời gọi \texttt{invalidate()} theo cơ chế \textit{frameloop on-demand} để tiết kiệm GPU khi cảnh tĩnh. Song song đó, hook \code{useWarehouseWebSocket} xin vé WebSocket ngắn hạn (30 giây) từ \code{POST /auth/ws-ticket}, gửi nhịp tim \texttt{ping} mỗi 25 giây, tự kết nối lại theo độ trễ lũy thừa tối đa 15 giây, và vô hiệu hóa truy vấn TanStack Query~\cite{tanstack} ngay khi nhận sự kiện để tái đồng bộ trực tiếp từ PostgreSQL.
+
+\codecite{\code{frontend/src/features/digital-twin/components/InstancedBinsMesh.tsx}, \code{InstancedBinsMesh (L15--61)} \& \code{frontend/src/hooks/useWarehouseWebSocket.ts}, \code{useWarehouseWebSocket (L68--109)}}
+\begin{lstlisting}[language=TypeScript,caption={Kết xuất 3D InstancedMesh một draw call và tái đồng bộ trạng thái qua WebSocket}]
+// File: frontend/src/features/digital-twin/components/InstancedBinsMesh.tsx (L15-61)
+const dummy = new THREE.Object3D();
+const tmpColor = new THREE.Color();
+
+export const InstancedBinsMesh: React.FC<Props> = ({
+  bins,
+  mode,
+  highlightedBinIds,
+  selectedBinId,
+  onSelectBin,
+}) => {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const beaconRef = useRef<THREE.Group>(null);
+  const { invalidate } = useThree();
+
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || bins.length === 0) return;
+
+    bins.forEach((bin, i) => {
+      const hasStock = Number(bin.total_qty) > 0;
+      const fillRatio = hasStock ? Math.max(0.35, Math.min(1, bin.occupancy_pct / 100 || 0.55)) : 0.12;
+      const boxH = bin.height_m * 0.78 * fillRatio;
+      // Use authoritative DB bin.pos_y (falling back to level_number elevation only if pos_y is 0 on higher levels)
+      const levelY = bin.pos_y > 0 || bin.level_number === 1 ? bin.pos_y : (bin.level_number - 1) * 1.5;
+      const baseY = levelY + 0.08 + boxH / 2;
+      const rotY = ((bin.rack_rotation_y_deg ?? 0) * Math.PI) / 180;
+
+      dummy.position.set(bin.pos_x, baseY, bin.pos_z);
+      dummy.scale.set(bin.width_m * 0.84, boxH, bin.depth_m * 0.84);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+
+      const hex = getBinColorHex(
+        bin,
+        mode,
+        highlightedBinIds.has(bin.id),
+        selectedBinId === bin.id
+      );
+      tmpColor.set(hex);
+      mesh.setColorAt(i, tmpColor);
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    invalidate();
+  }, [bins, mode, highlightedBinIds, selectedBinId, invalidate]);
+  // ...
+};
+
+// File: frontend/src/hooks/useWarehouseWebSocket.ts (L68-109)
+const res = await apiRequest<{ ticket: string; expires_in: number }>("/auth/ws-ticket", {
+  method: "POST",
+  body: JSON.stringify({ channel: `warehouse:${warehouseId}` }),
+});
+ticket = res.data.ticket;
+// ...
+const proto = window.location.protocol === "https:" ? "wss" : "ws";
+const url = `${proto}://${window.location.host}/ws/warehouse/${warehouseId}?ticket=${encodeURIComponent(ticket)}`;
+ws = new WebSocket(url);
+// ...
+ws.onmessage = (evt) => {
+  try {
+    const msg = JSON.parse(evt.data) as { event?: string; sequence?: number };
+    if (msg.event === "PONG") return;
+    if (msg.event) setLastEvent(msg.event);
+    if (typeof msg.sequence === "number") setLastSequence(msg.sequence);
+    // Resync authoritative state directly from PostgreSQL API (BR-16)
+    void qc.invalidateQueries({ queryKey: ["digital-twin-scene", warehouseId] });
+  } catch {
+    // ignore non-json frames
+  }
+};
+\end{lstlisting}
+
+\section{Xử lý ngoại lệ, kiểm tra dữ liệu, cấu hình và cơ chế hoàn tác}
+\label{sec:exceptions-validation-config}
+
+\subsection{Xử lý ngoại lệ tập trung và ánh xạ mã lỗi PostgreSQL}
+
+Tệp \code{backend/app/core/exceptions.py} đăng ký năm bộ xử lý ngoại lệ toàn cục thông qua \code{register_exception_handlers(app)}, chuẩn hóa mọi lỗi về cùng định dạng JSON Envelope \texttt{\{success: false, error: \{code, message, details\}, meta: \{request\_id, timestamp\}\}} mà không làm lộ dấu vết ngăn xếp (\textit{stack trace}) ở môi trường sản xuất (Bảng~\ref{tab:exception-handlers}).
+
+\begin{table}[htbp]
+  \centering
+  \caption[Tổng hợp 5 bộ xử lý ngoại lệ tập trung (exceptions.py)]{Bảng tổng hợp 5 bộ xử lý ngoại lệ tập trung tại \texttt{backend/app/core/exceptions.py}}
+  \label{tab:exception-handlers}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{3.2cm} c >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Lớp ngoại lệ bắt} & \textbf{Mã lỗi / SQLSTATE} & \textbf{HTTP} & \textbf{Hành vi xử lý chuẩn hóa} \\
+    \midrule
+    \code{AppException} (và 11 lớp con) & Theo \code{exc.code} & 400--429 & Gọi đa hình một handler duy nhất trả JSON Envelope kèm \code{details}. \\
+    \code{RequestValidationError} & \code{VALIDATION_ERROR} & 422 & Chuyển danh sách lỗi Pydantic v2 thành mảng \code{field}/\code{issue}. \\
+    \code{IntegrityError} & \code{23505} / \code{23514} / FK & 409 / 422 & Trả \code{CONFLICT_DUPLICATE}, \code{CONSTRAINT_VIOLATION} hoặc \code{RESOURCE_IN_USE}; ẩn chi tiết ở production. \\
+    \code{DBAPIError} & \code{40P01} / \code{55P03} / \code{57014} / \code{42501} & 503 / 504 / 403 & Ánh xạ deadlock/lock timeout sang 503 kèm header \code{Retry-After: 1}; trigger bất biến sang 403 \code{IMMUTABLE_RECORD}. \\
+    \code{Exception} & \code{INTERNAL_SERVER_ERROR} & 500 & Ghi log ngoại lệ đầy đủ (đã lọc dữ liệu nhạy cảm) và trả thông báo chung an toàn. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\codecite{\code{backend/app/core/exceptions.py}, \code{dbapi_error_handler (L113--174)}}
+\begin{lstlisting}[style=wmsutf8,language=Python,caption={Ánh xạ mã lỗi đồng thời và bất biến PostgreSQL (40P01, 55P03, 57014, 42501) sang HTTP}]
+    @app.exception_handler(DBAPIError)
+    async def dbapi_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+        sqlstate = _extract_pg_sqlstate(exc)
+        req_id = getattr(request.state, "request_id", None)
+        if sqlstate == "40P01":
+            logger.warning("PostgreSQL deadlock detected on %s", request.url.path, extra={"request_id": req_id})
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "1"},
+                content={
+                    "success": False,
+                    "error": {
+                        "code": "CONCURRENCY_CONFLICT",
+                        "message": "Xung đột khóa đồng thời, vui lòng thử lại.",
+                        "details": [],
+                    },
+                    "meta": _build_meta(request),
+                },
+            )
+        if sqlstate == "55P03":
+            logger.warning("PostgreSQL lock timeout on %s", request.url.path, extra={"request_id": req_id})
+            return JSONResponse(
+                status_code=503,
+                headers={"Retry-After": "1"},
+                content={
+                    "success": False,
+                    "error": {
+                        "code": "RESOURCE_LOCKED",
+                        "message": "Tài nguyên đang được giao dịch khác xử lý, vui lòng thử lại.",
+                        "details": [],
+                    },
+                    "meta": _build_meta(request),
+                },
+            )
+        if sqlstate == "57014":
+            logger.warning("PostgreSQL statement timeout on %s", request.url.path, extra={"request_id": req_id})
+            return JSONResponse(
+                status_code=504,
+                content={
+                    "success": False,
+                    "error": {
+                        "code": "QUERY_TIMEOUT",
+                        "message": "Truy vấn vượt thời gian xử lý cho phép.",
+                        "details": [],
+                    },
+                    "meta": _build_meta(request),
+                },
+            )
+        if sqlstate == "42501":
+            logger.warning("PostgreSQL immutability trigger rejected mutation on %s", request.url.path, extra={"request_id": req_id})
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "success": False,
+                    "error": {
+                        "code": "IMMUTABLE_RECORD",
+                        "message": "Bản ghi bất biến không được phép sửa hoặc xóa.",
+                        "details": [],
+                    },
+                    "meta": _build_meta(request),
+                },
+            )
+\end{lstlisting}
+
+\subsection{Kiểm tra hợp lệ dữ liệu hai lớp}
+
+Cơ chế kiểm tra hợp lệ dữ liệu (\texttt{BR-21}) được tổ chức trung thực theo thực tế cài đặt của kho mã nguồn như sau:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Lớp Backend và CSDL (nghiêm ngặt, Zero-Trust):} Mọi payload HTTP đều đi qua \textbf{98 lớp Pydantic v2 DTO}~\cite{pydantic} (56 lớp trong \code{backend/app/api/v1/schemas/*.py} và 42 lớp inline trong 8 tệp router) kiểm tra kiểu dữ liệu, biểu thức chính quy (\texttt{pattern}), giới hạn số dương \texttt{Decimal} và độ dài chuỗi; các quy tắc phức tạp (như chính sách mật khẩu mạnh ở \code{password_policy.py} hay kiểm tra kiểu giá trị của từng khóa trong \code{_validate_setting_value()} tại \code{intelligence.py}, L1151--1249) ném \texttt{UnprocessableEntityException} (422). Tầng PostgreSQL đóng vai trò chốt chặn cuối với 185 \texttt{CheckConstraint}, 158 khóa ngoại và 46 \texttt{UniqueConstraint}.
+  \item \textbf{Lớp Frontend (tự kiểm tra bằng React state và HTML5):} Kiểm tra thực tế \code{frontend/package.json} xác nhận dự án \textbf{không cài đặt \texttt{zod} hay \texttt{react-hook-form}}. Thay vào đó, các biểu mẫu trên 29 trang React sử dụng thuộc tính HTML5 (\texttt{required}, \texttt{type="number"}, \texttt{min}, \texttt{max}) kết hợp hàm kiểm tra trạng thái React cục bộ (ví dụ: kiểm tra trùng mật khẩu mới, độ mạnh mật khẩu trên \code{ResetPasswordPage.tsx} và lọc trường rỗng trên \code{LoginPage.tsx}) trước khi gọi \code{apiRequest()}, rồi hiển thị chi tiết lỗi trả về từ Backend qua \code{ApiClientError}.
+\end{itemize}
+
+\subsection{Cấu hình hệ thống động, bộ đệm TTL, Feature Flags và Phạm vi Kho}
+
+Hệ thống phân tách rõ hai lớp cấu hình:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Cấu hình tĩnh từ biến môi trường (\code{backend/app/core/config.py}):} Lớp \code{Settings(BaseSettings)} được đệm bằng \texttt{@lru\_cache(maxsize=1)} tại \code{get_settings()}. Trình kiểm định \code{validate_security_posture()} (\texttt{@model\_validator(mode="after")}, L144--168) cưỡng chế chặn khởi động nếu \texttt{CORS\_ORIGINS} chứa ký tự đại diện \texttt{*}, hoặc nếu \texttt{APP\_ENV=production} nhưng còn bật \texttt{APP\_DEBUG}, \texttt{dev\_sink} hay dùng khóa bí mật yếu (\texttt{JWT\_SECRET\_KEY < 32} ký tự cho ký JWT~\cite{jwt}, \texttt{QR\_HMAC\_SECRET < 16} ký tự hoặc chứa cụm \texttt{change-me}, \texttt{dev-local}; trong khi mật khẩu người dùng luôn được băm bằng Argon2id~\cite{argon2}). Bảy Feature Flags (\code{core/feature_flags.py}) đều mặc định \texttt{False} và được đồng bộ với bảy biến \texttt{VITE\_FEATURE\_*} tại \code{frontend/src/config/featureFlags.ts}.
+  \item \textbf{Cấu hình vận hành động (\texttt{system\_settings} \& \code{SettingsTTLCache}):} 13 tham số nghiệp vụ (như \texttt{enforce\_maker\_checker}, \texttt{inbound\_over\_tolerance\_pct}, \texttt{default\_picking\_strategy}, \texttt{remember\_me\_expire\_days}, \texttt{remember\_me\_allowed\_roles}, \texttt{require\_scan\_verification}) lưu trong bảng \texttt{system\_settings}, có phân loại \texttt{is\_sensitive} để ẩn giá trị nhạy cảm với người không có quyền. Lớp \code{SettingsTTLCache(ttl_seconds=30.0)} (\code{settings_cache.py}, L13--49) hỗ trợ đọc nhanh và được gọi \code{settings_cache.invalidate(key)} ngay sau mỗi lệnh \code{PUT /api/v1/settings/{key}} (\code{intelligence.py}, L1280).
+  \item \textbf{Lưu ý thực tế về Phạm vi Kho (\texttt{Warehouse Scope}):} Cơ chế giới hạn dữ liệu theo kho (\code{enforce_warehouse_scope()}, \code{auth.py}, L257--265) dựa trên thuộc tính \code{has_global_warehouse_scope = self.is_super_admin or len(self.warehouse_ids) == 0}. Trong tệp khởi tạo mẫu \code{backend/scripts/seed_data.py}, bảng \texttt{user\_warehouses} hiện có \textbf{0 bản ghi}; do đó cả 7 tài khoản demo mặc định đều có quyền quan sát toàn kho cho tới khi \texttt{SUPER\_ADMIN} gán phạm vi cụ thể qua \code{PUT /api/v1/users/{user_id}/warehouses} (hành vi cô lập phạm vi kho khi đã gán được kiểm thử tự động trong \code{test_auth_recovery_and_sessions.py}).
+\end{enumerate}
+
+\subsection{Cơ chế hoàn tác giao dịch ACID và hai ngoại lệ chủ đích lưu vết bảo mật}
+
+Tệp \code{backend/app/infrastructure/db/session.py} khởi tạo \code{AsyncEngine} gắn sẵn các tham số máy chủ PostgreSQL ở mức kết nối (\texttt{timezone=UTC}, \texttt{lock\_timeout=5000ms}, \texttt{statement\_timeout=30000ms}) và tạo \code{async_session_factory} với \texttt{autoflush=False}, \texttt{expire\_on\_commit=False}. Mọi endpoint đều nhận phiên làm việc qua trình sinh phụ thuộc \code{get_async_session()} (L47--50): nếu bất kỳ câu lệnh nghiệp vụ hoặc ràng buộc CSDL nào phát sinh ngoại lệ trước lời gọi \texttt{await session.commit()}, khối \texttt{async with async\_session\_factory() as session:} tự động đóng phiên và phát lệnh \texttt{ROLLBACK} ngầm định, đảm bảo không có trạng thái bán phần nào bị ghi xuống đĩa.
+
+Tuy nhiên, qua kiểm toán mã nguồn có \textbf{hai trường hợp ngoại lệ có chủ đích} gọi \texttt{await session.commit()} \textit{trước} khi ném ngoại lệ HTTP nhằm bảo toàn bằng chứng bảo mật và chống vượt rào kiểm soát:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Bộ đếm giới hạn tốc độ phân tán (\code{backend/app/core/rate_limit.py}, dòng 97):} Hàm \code{check_distributed_rate_limit()} thực thi câu lệnh nguyên tử \texttt{INSERT INTO rate\_limit\_buckets ... ON CONFLICT DO UPDATE RETURNING hit\_count} trên bảng \texttt{UNLOGGED rate\_limit\_buckets}, rồi gọi ngay \texttt{await session.commit()} ở dòng 97 trước khi kiểm tra vượt ngưỡng (ném \texttt{429 RATE\_LIMIT\_EXCEEDED}) và trước khi luồng đăng nhập kiểm tra mật khẩu. Nếu không commit sớm, các nỗ lực đăng nhập sai (ném \texttt{401}) sẽ kéo theo rollback làm mất lượt đếm, vô hiệu hóa phòng thủ chống tấn công dò mật khẩu đa worker.
+  \item \textbf{Nhật ký xác thực quét mã vạch/QR hiện trường (\code{backend/app/application/services/scan_service.py}, dòng 359 và 464):} Trong \code{verify_scan_and_log()}, khi phát hiện chữ ký HMAC trên mã QR bị giả mạo (\texttt{match\_result="INVALID\_SIGNATURE"}, dòng 359) hoặc quét nhầm đối tượng không có ghi đè hợp lệ (\texttt{match\_result="MISMATCH"}, dòng 464), dịch vụ chủ động thêm bản ghi bất biến \texttt{ScanVerification} và gọi \texttt{await session.commit()} ngay trước khi ném \texttt{409 ConflictException}. Nhờ đó, mọi hành vi gian lận hoặc thao tác sai trên sàn kho đều để lại dấu vết kiểm toán vĩnh viễn không bị cuốn trôi bởi giao dịch lỗi.
+\end{enumerate}

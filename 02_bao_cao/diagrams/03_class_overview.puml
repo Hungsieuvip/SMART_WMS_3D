@@ -1,0 +1,194 @@
+@startuml 03_class_overview
+' SmartWMS 3D — Sơ đồ Lớp Tổng quan các Cụm Miền Cốt lõi (Lean Core WMS)
+' Đối chiếu: backend/app/infrastructure/db/models/{identity,master_topology,batch_inventory,operations,floor_ops,intelligence}.py
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "DejaVu Sans"
+skinparam linetype polyline
+
+package "Cụm 1: Định danh & RBAC (identity.py)" #EEF6FF {
+  class User {
+    +id: UUID
+    +username: str
+    +email: str
+    +token_version: int
+    +is_active: bool
+  }
+  class Role {
+    +code: str
+    +name: str
+    +is_system: bool
+  }
+  class Permission {
+    +code: str
+    +module_id: str
+    +action: str
+  }
+  class UserWarehouse {
+    +user_id: UUID
+    +warehouse_id: UUID
+  }
+}
+
+package "Cụm 2: Danh mục & Kho 4 cấp 3D (master_topology.py)" #F0FDF4 {
+  class Supplier {
+    +code: str
+    +name: str
+    +rating: Decimal
+  }
+  class ProductCategory {
+    +code: str
+    +requires_qc: bool
+    +storage_requirement: str
+  }
+  class Product {
+    +sku: str
+    +unit_weight_kg: Decimal
+    +unit_volume_m3: Decimal
+    +storage_type: str
+    +tracking_strategy: str
+  }
+  class Warehouse {
+    +code: str
+    +floor_width_m: Decimal
+    +scene_sequence: int
+  }
+  class WarehouseZone {
+    +code: str
+    +zone_type: str
+  }
+  class WarehouseRack {
+    +code: str
+    +max_load_kg: Decimal
+  }
+  class WarehouseLevel {
+    +level_number: int
+    +max_load_kg: Decimal
+  }
+  class WarehouseBin {
+    +code: str
+    +location_qr_token: str
+    +max_weight_kg: Decimal
+    +allow_mixed_batches: bool
+    +status: str
+  }
+}
+
+package "Cụm 3: Lô, Sổ cái Tồn & Thu hồi (batch_inventory.py)" #FEFCE8 {
+  class Batch {
+    +batch_code: str
+    +qr_token: str
+    +expiry_date: date
+    +qc_status: str
+    +status: str
+  }
+  class InventoryStock {
+    +qty_on_hand: Decimal
+    +qty_reserved: Decimal
+    +qty_quarantined: Decimal
+    +qty_available(): Decimal
+  }
+  class BatchEvent <<Append-Only>> {
+    +sequence_no: int
+    +event_type: str
+    +quantity_delta: Decimal
+  }
+  class InventoryAdjustment {
+    +adjustment_code: str
+    +delta_qty: Decimal
+    +status: str
+  }
+  class BatchRecall {
+    +recall_code: str
+    +severity: str
+    +status: str
+  }
+}
+
+package "Cụm 4: Nghiệp vụ Kho & Kiểm kê (operations.py, floor_ops.py)" #FDF2F8 {
+  class InboundOrder {
+    +order_code: str
+    +status: str
+  }
+  class QualityInspection {
+    +inspection_code: str
+    +result: str
+  }
+  class OutboundOrder {
+    +order_code: str
+    +picking_strategy: str
+    +status: str
+  }
+  class PickTask {
+    +task_code: str
+    +qty_to_pick: Decimal
+    +qty_picked: Decimal
+    +status: str
+  }
+  class StockTransfer {
+    +transfer_code: str
+    +transfer_type: str
+    +status: str
+  }
+  class CycleCountSession {
+    +session_code: str
+    +blind_count: bool
+    +status: str
+  }
+}
+
+package "Cụm 5: Cảnh báo, Tối ưu & Audit (intelligence.py)" #F5F3FF {
+  class Alert {
+    +alert_code: str
+    +severity: str
+    +status: str
+  }
+  class OptimizationRun {
+    +run_code: str
+    +algorithm_type: str
+    +status: str
+  }
+  class AuditLog <<Append-Only>> {
+    +sequence_no: int
+    +action: str
+    +entity_type: str
+  }
+  class SystemSetting {
+    +key: str
+    +value: JSONB
+  }
+}
+
+' Quan hệ chính giữa các cụm
+User "1" -- "0..*" UserWarehouse
+Warehouse "1" -- "0..*" UserWarehouse
+User "0..*" -- "0..*" Role : UserRole
+Role "0..*" -- "0..*" Permission : RolePermission
+
+ProductCategory "1" -- "0..*" Product
+Supplier "0..1" -- "0..*" Product
+Warehouse "1" *-- "0..*" WarehouseZone
+WarehouseZone "1" *-- "0..*" WarehouseRack
+WarehouseRack "1" *-- "0..*" WarehouseLevel
+WarehouseLevel "1" *-- "0..*" WarehouseBin
+
+Product "1" -- "0..*" Batch
+Supplier "1" -- "0..*" Batch
+Batch "1" -- "0..*" InventoryStock
+WarehouseBin "1" -- "0..*" InventoryStock
+Batch "1" -- "0..*" BatchEvent
+Batch "1" -- "0..*" BatchRecall
+Batch "1" -- "0..*" QualityInspection
+
+Warehouse "1" -- "0..*" InboundOrder
+Warehouse "1" -- "0..*" OutboundOrder
+OutboundOrder "1" *-- "0..*" PickTask
+Warehouse "1" -- "0..*" StockTransfer : source/dest
+Warehouse "1" -- "0..*" CycleCountSession
+Warehouse "1" -- "0..*" InventoryAdjustment
+Warehouse "0..1" -- "0..*" Alert
+Warehouse "1" -- "0..*" OptimizationRun
+User "0..1" -- "0..*" AuditLog
+
+@enduml

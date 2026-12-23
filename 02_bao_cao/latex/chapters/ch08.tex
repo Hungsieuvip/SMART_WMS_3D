@@ -1,0 +1,46 @@
+\chapter{Kết luận và hướng phát triển}
+
+\section{Kết quả đạt được}
+\label{sec:achievements}
+
+Bám sát mục tiêu xây dựng một hệ thống quản lý kho hàng thông minh kết hợp truy xuất nguồn gốc theo lô và Bản sao số 3D (\textit{Spatial \& Interactive MIS}), đồ án \textbf{SmartWMS 3D} đã hoàn thiện sản phẩm chạy thực tế từ tầng cơ sở dữ liệu, dịch vụ nghiệp vụ, thuật toán tối ưu, giao diện trực quan 3D tới bộ đóng gói vận hành và kiểm thử tự động:
+
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Hoàn thiện mô hình dữ liệu và toàn vẹn giao dịch ACID ở mức cao:} Thiết kế và di trú thành công qua \textbf{6 Alembic migrations} (có khả năng đảo ngược) với \textbf{76 bảng} (\textbf{65 bảng \code{public.*}} và \textbf{11 bảng \code{analytics.*}}), \textbf{158 khóa ngoại}, \textbf{185 \texttt{CheckConstraint}}, \textbf{46 \texttt{UniqueConstraint}} và \textbf{34 PostgreSQL Triggers} bảo vệ tính bất biến sổ cái (\texttt{batch\_events}, \texttt{audit\_logs}, \texttt{scan\_verifications}), tính nhất quán phi chuẩn hóa và cấm reparent xuyên kho. Bộ dữ liệu mẫu sạch khởi tạo \textbf{5.675 bản ghi} trên 42 bảng (gồm 1.292 bản ghi nghiệp vụ \code{public.*} và 4.383 ngày \code{analytics.dim_date}) với sai số đối soát tồn kho bằng \texttt{0} (\texttt{18.500 = 24.000 - 5.380 - 120}; tỷ lệ đạt QC \texttt{9/12 = 75,00\%}).
+  \item \textbf{Đáp ứng trọn vẹn 28 ca sử dụng và 24 quy tắc nghiệp vụ cốt lõi:} Hệ thống cài đặt đầy đủ 7 vai trò RBAC, 86 mã quyền (277 ánh xạ), quy tắc Maker--Checker (\texttt{BR-15}), khóa chống deadlock theo thứ tự chuẩn \code{lock_stocks_canonical()} (13 vị trí trên 5 module), kiểm tra tải trọng 3 cấp \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin}, phân bổ nghiêm ngặt FEFO/FIFO, thu hồi lô khẩn cấp 2 bước, kiểm kê định kỳ, mã QR chống giả mạo HMAC-SHA256 và 6 báo cáo Excel/PDF tiếng Việt UTF-8 chống Excel Formula Injection.
+  \item \textbf{Kiến trúc linh hoạt hai chế độ vận hành qua 7 Feature Flags:} Chế độ \textbf{Lean Core WMS} mặc định cung cấp 127 đường dẫn / 150 thao tác OpenAPI HTTP và 2 kênh WebSocket gọn gàng; chế độ \textbf{Full Enterprise} mở rộng lên 188 đường dẫn / 223 thao tác OpenAPI HTTP và 3 kênh WebSocket (bổ sung Mua hàng PR/PO, Đơn bán hàng, Quy trình phê duyệt/SLA và Kho dữ liệu BI Analytics) mà không cần phân nhánh mã nguồn.
+  \item \textbf{Bản sao số 3D trực quan và đồng bộ thời gian thực đa tiến trình:} Giao diện React 18 + TypeScript strict gồm 29 trang hoạt động (0 trang mồ côi), kết xuất kho hàng 3D bằng \code{THREE.InstancedMesh} một \textit{draw call} kết hợp đồng bộ WebSocket hậu giao dịch qua PostgreSQL \texttt{LISTEN/NOTIFY} và số thứ tự \texttt{warehouses.scene\_sequence} không cần Redis.
+  \item \textbf{Chất lượng kiểm thử tự động và hạ tầng đóng gói đã xác minh thực tế:} Toàn bộ phân tích tĩnh (\texttt{ruff}, \texttt{mypy} 88 tệp, \texttt{tsc}) đạt 0 lỗi; bộ kiểm thử tự động chạy ngày 19/12/2026 đạt tuyệt đối \textbf{168/168 ca ĐẠT (100\%)}, gồm \textbf{105/105 Pytest} (\textbf{24 Unit không DB} + 81 Integration/Concurrency sau khi xử lý triệt để 4 ca Time-Drift và bổ sung kiểm thử GoF Strategy/Registry OCP), \textbf{52/52 Vitest} và \textbf{11/11 Playwright E2E} trên Chromium WebGL; hệ thống đóng gói sẵn bằng Docker Compose 6 dịch vụ (4/4 container runtime \texttt{Up (healthy)}), Controlled Migration có Advisory Lock, bộ script sao lưu/khôi phục SHA-256 và CI GitHub Actions 3 job.
+\end{itemize}
+
+\section{Giới hạn hiện tại và hướng phát triển}
+\label{sec:limitations-future}
+
+\subsection{Các giới hạn hiện tại cần nhìn nhận thẳng thắn}
+
+Bên cạnh các kết quả đạt được, quá trình kiểm toán mã nguồn và đối chiếu tiêu chuẩn OOP/SOLID chỉ ra những hạn chế cụ thể sau:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Bốn hạn chế về thiết kế hướng đối tượng và SOLID (đã phân tích tại Mục~\ref{sec:design-evaluation}):}
+  \begin{itemize}[leftmargin=1.4em]
+    \item Tầng dịch vụ (\code{backend/app/application/services/}) cài đặt 15 module dạng hàm thao tác trực tiếp trên \texttt{AsyncSession}, chưa tách giao diện kho lưu trữ \texttt{IRepository} (\texttt{Protocol}/\texttt{ABC}) và chưa tiêm phụ thuộc qua Constructor Injection (chưa đạt DIP thuần túy).
+    \item Có 5/15 router chứa truy vấn SQLAlchemy trực tiếp, đặc biệt \code{intelligence.py} (1.522 dòng, 41 lượt truy vấn) gom nhiều trách nhiệm (Dashboard, 6 báo cáo, Alerts, Audit, Settings, Optimization), vi phạm nguyên lý Đơn trách nhiệm (SRP).
+    \item Dù hai cụm \code{AllocationStrategy} và \code{ReportExportStrategy} đã được chuẩn hóa theo mẫu GoF Strategy + Registry đạt OCP~\cite{gof}, máy trạng thái của \texttt{InboundOrder}, \texttt{OutboundOrder}, \texttt{StockTransfer} và nhánh điều phối 4 thuật toán tối ưu trong \code{optimization_service.py} vẫn đang dùng chuỗi trạng thái và nhánh \texttt{if/elif}.
+    \item Dù lỗi trôi thời gian trong dữ liệu mẫu và kiểm thử đã được giải quyết bằng \code{_resolve_seed_clock()}, các hàm ở tầng dịch vụ vẫn gọi trực tiếp \code{date.today()} và \code{datetime.now(UTC)} thay vì nhận trừu tượng \texttt{IClock}.
+  \end{itemize}
+  \item \textbf{Hạn chế ở tầng giao diện Frontend và thiết bị hiện trường:} Frontend chưa tích hợp thư viện schema-validation khai báo (như \texttt{zod}/\texttt{react-hook-form}) mà tự kiểm tra bằng trạng thái React và HTML5; luồng quét mã vạch/QR hiện tối ưu cho máy quét cổng USB giả lập bàn phím (\textit{keyboard-wedge}), chưa hỗ trợ giải mã trực tiếp từ luồng camera WebRTC trên điện thoại/máy tính bảng.
+  \item \textbf{Dữ liệu mẫu Phạm vi Kho và lịch sử Git cục bộ:} Dữ liệu seed mặc định để trống bảng \code{user_warehouses} (0 dòng) nên cả 7 tài khoản demo khởi đầu với quyền toàn kho cho tới khi quản trị viên cấu hình phân kho. Ngoài ra, thư mục \code{.git/} không hiện diện trong workspace hiện tại nên lịch sử commit và đóng góp nhóm cần trích xuất từ kho Git gốc trước khi nộp cuối kỳ.
+\end{enumerate}
+
+\subsection{Hướng phát triển}
+
+Từ các hạn chế trên, nhóm đề xuất lộ trình nâng cấp theo ba giai đoạn rõ ràng:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Ngắn hạn (hoàn thiện kiến trúc OOP/SOLID và kiểm thử):}
+  \begin{enumerate}[leftmargin=1.4em]
+    \item Tái cấu trúc từng phần tầng Dịch vụ theo mô hình lớp + \texttt{Protocol} (\texttt{IInventoryRepository}, \texttt{IBatchRepository}, \texttt{IClock}) với Constructor Injection, tiếp tục mở rộng độ phủ Unit Test Backend thuần không cần DB (hiện đã đạt 24 ca).
+    \item Tách nhỏ \code{intelligence.py} thành 5 router/service độc lập (\texttt{dashboard}, \texttt{reports}, \texttt{alerts}, \texttt{audit\_settings}, \texttt{optimization}) và mở rộng mô hình GoF Strategy/State đa hình cho bộ điều phối 4 thuật toán tối ưu (\texttt{IOptimizationStrategy}) cùng máy trạng thái \texttt{OutboundOrder}/\texttt{StockTransfer}.
+    \item Bổ sung \texttt{zod} ở Frontend để dùng chung hợp đồng kiểm tra biểu mẫu và nạp sẵn cấu hình phân kho mẫu trong \code{user_warehouses} cho kịch bản vận hành đa kho.
+  \end{enumerate}
+  \item \textbf{Trung hạn (mở rộng vận hành thực tế trên sàn kho):} Bổ sung ứng dụng web tiến bộ (\textit{PWA}) hỗ trợ quét barcode/QR chuẩn GS1-128 trực tiếp bằng camera di động, có hàng đợi thao tác khi mất sóng Wi-Fi tạm thời trong kho lạnh; tích hợp in nhãn nhiệt ZPL trực tiếp tới máy in tem công nghiệp.
+  \item \textbf{Dài hạn (kho thông minh kết nối IoT và dự báo nâng cao):} Kết nối cảm biến nhiệt độ/độ ẩm (MQTT/WebSocket) gắn trực tiếp lên từng Zone/Rack của Bản sao số 3D để tự động phát cảnh báo lệch chuỗi lạnh (\textit{cold-chain excursion}) và khóa lô liên quan; nâng cấp phân hệ \texttt{FEATURE\_INTELLIGENCE} với mô hình dự báo nhu cầu theo mùa vụ và tối ưu tái phân bổ tồn kho liên kho theo chi phí vận tải.
+\end{itemize}

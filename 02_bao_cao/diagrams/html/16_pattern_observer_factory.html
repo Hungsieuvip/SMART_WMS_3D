@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mẫu Observer (WebSocket Pub/Sub), Logging Strategy và Factories</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f7f8fa;
+      --color-ink: #162436;
+      --color-muted: #42546a;
+      --color-accent: #145388;
+      --font-sans: 'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono: 'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 960px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: 1.75rem;
+      font-weight: 400;
+      color: var(--color-ink);
+      margin-bottom: 1rem;
+    }
+    svg { width: 100%; min-width: 880px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Chương 4 · Mẫu thiết kế · Observer, Logging Strategy &amp; Factory</p>
+    <h1>Mẫu Observer (WebSocket Pub/Sub), Logging Strategy và Factories</h1>
+    <svg viewBox="0 0 880 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="16_pattern_observer_factory-title 16_pattern_observer_factory-desc">
+      <title id="16_pattern_observer_factory-title">Mẫu Observer (WebSocket Pub/Sub), Logging Strategy và Factories</title>
+      <desc id="16_pattern_observer_factory-desc">Ba nhóm mẫu thiết kế thực tế khác trong mã nguồn: Observer/Pub-Sub qua ConnectionManager và PG LISTEN/NOTIFY, Logging Strategy kế thừa logging.Formatter và các hàm Factory khởi tạo FastAPI/Depends.</desc>
+    <defs>
+      <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#42546a"/>
+      </marker>
+      <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#145388"/>
+      </marker>
+      <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#0f766e"/>
+      </marker>
+      <marker id="arrow-danger" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 8 3, 0 6" fill="#9f1239"/>
+      </marker>
+      <marker id="arrow-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-triangle-accent" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#145388" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-triangle-link" markerWidth="14" markerHeight="10" refX="13" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 0, 14 5, 0 10" fill="#f7f8fa" stroke="#0f766e" stroke-width="1.2"/>
+      </marker>
+      <marker id="uml-diamond-filled" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#162436"/>
+      </marker>
+      <marker id="uml-diamond-hollow" markerWidth="16" markerHeight="10" refX="0" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+        <polygon points="0 5, 8 0, 16 5, 8 10" fill="#f7f8fa" stroke="#162436" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#42546a" stroke-width="1.1"/>
+      </marker>
+      <marker id="uml-open-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+        <polyline points="0 0.5, 8 3.5, 0 6.5" fill="none" stroke="#145388" stroke-width="1.1"/>
+      </marker>
+    </defs>
+      <rect width="100%" height="100%" fill="#f7f8fa"/>
+      <rect x="20" y="12" width="428" height="328" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <rect x="32" y="18" width="392" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="30" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">1. OBSERVER / PUB-SUB (connection_manager &amp; httpClient)</text>
+      <rect x="464" y="12" width="396" height="328" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <rect x="476" y="18" width="268" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="484" y="30" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">2. LOGGING STRATEGY (core/logging.py)</text>
+      <rect x="20" y="356" width="840" height="144" rx="8" fill="rgba(22,36,54,0.025)" stroke="rgba(22,36,54,0.14)" stroke-width="1"/>
+      <rect x="32" y="362" width="672" height="16" rx="2" fill="#f7f8fa"/>
+      <text x="40" y="374" fill="#55667c" font-size="10" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.06em">3. APPLICATION, ROUTER &amp; DEPENDENCY FACTORIES (main.py · router.py · auth.py · feature_flags.py)</text>
+      <line x1="276" y1="92" x2="304" y2="92" fill="none" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <line x1="368" y1="136" x2="368" y2="184" fill="none" stroke="#0f766e" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <rect x="36" y="296" width="396" height="32" rx="4" fill="rgba(15,118,110,0.08)" stroke="rgba(15,118,110,0.45)" stroke-width="0.9"/>
+      <text x="234" y="316" fill="#0f766e" font-size="9.3" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">Đồng bộ đa worker: pg_notify("wms_events") + scene_sequence++</text>
+      <line x1="568" y1="168" x2="568" y2="112" fill="none" stroke="#145388" stroke-width="1.2" marker-end="url(#uml-triangle-accent)"/>
+      <path d="M 756,168 L 756,146 Q 756,140 750,140 L 618,140 Q 612,140 612,134 L 612,112" fill="none" stroke="#145388" stroke-width="1.2" marker-end="url(#uml-triangle-accent)"/>
+      <rect x="36" y="40" width="240" height="180" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="40" width="240" height="180" rx="6" fill="rgba(15,118,110,0.04)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="37" y="41" width="238" height="43" rx="5" fill="rgba(15,118,110,0.08)"/>
+      <rect x="37" y="78" width="238" height="6" fill="rgba(15,118,110,0.08)"/>
+      <line x1="36" y1="84" x2="276" y2="84" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <text x="156" y="56" fill="#0f766e" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Subject / Broker»</text>
+      <text x="156" y="74" fill="#162436" font-size="11.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">ConnectionManager</text>
+      <text x="48" y="100" fill="#162436" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _warehouse_rooms: dict</text>
+      <text x="48" y="116" fill="#162436" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _alert_sockets / _scopes</text>
+      <text x="48" y="132" fill="#162436" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _pg_conn: asyncpg.Conn?</text>
+      <line x1="36" y1="144" x2="276" y2="144" stroke="rgba(15,118,110,0.45)" stroke-width="0.9"/>
+      <text x="48" y="160" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ start_pg_listener(db_url)</text>
+      <text x="48" y="176" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ broadcast_warehouse(...)</text>
+      <text x="48" y="192" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ broadcast_alert(payload)</text>
+      <text x="48" y="208" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">- _on_pg_notification(...)</text>
+      <rect x="304" y="48" width="128" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="304" y="48" width="128" height="88" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="305" y="49" width="126" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="305" y="86" width="126" height="6" fill="#eef1f5"/>
+      <line x1="304" y1="92" x2="432" y2="92" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="368" y="64" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Observer»</text>
+      <text x="368" y="82" fill="#162436" font-size="11.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">WebSocket</text>
+      <text x="316" y="108" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ accept()</text>
+      <text x="316" y="124" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ send_json()</text>
+      <rect x="304" y="184" width="128" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="304" y="184" width="128" height="88" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="305" y="185" width="126" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="305" y="222" width="126" height="6" fill="#eef1f5"/>
+      <line x1="304" y1="228" x2="432" y2="228" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="368" y="200" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«httpClient.ts»</text>
+      <text x="368" y="218" fill="#162436" font-size="10.5" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">FE Observer</text>
+      <text x="316" y="244" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">BroadcastChannel</text>
+      <text x="316" y="260" fill="#162436" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">WS Hooks (3D)</text>
+      <rect x="480" y="40" width="176" height="72" rx="6" fill="#f7f8fa"/>
+      <rect x="480" y="40" width="176" height="72" rx="6" fill="rgba(20,83,136,0.04)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="481" y="41" width="174" height="43" rx="5" fill="rgba(20,83,136,0.12)"/>
+      <rect x="481" y="78" width="174" height="6" fill="rgba(20,83,136,0.12)"/>
+      <line x1="480" y1="84" x2="656" y2="84" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <text x="568" y="56" fill="#145388" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Python stdlib»</text>
+      <text x="568" y="74" fill="#162436" font-size="11.5" font-weight="600" font-style="italic" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">logging.Formatter</text>
+      <text x="492" y="100" fill="#145388" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ format(record): str</text>
+      <rect x="672" y="40" width="172" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="672" y="40" width="172" height="88" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="673" y="41" width="170" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="673" y="78" width="170" height="6" fill="#eef1f5"/>
+      <line x1="672" y1="84" x2="844" y2="84" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="758" y="56" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«logging.Filter»</text>
+      <text x="758" y="74" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">SensitiveDataFilter</text>
+      <text x="684" y="100" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ filter(record): bool</text>
+      <text x="684" y="116" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">  (redact secrets)</text>
+      <rect x="480" y="168" width="176" height="60" rx="6" fill="#f7f8fa"/>
+      <rect x="480" y="168" width="176" height="60" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="481" y="169" width="174" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="481" y="192" width="174" height="6" fill="#eef1f5"/>
+      <line x1="480" y1="198" x2="656" y2="198" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="568" y="188" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">JsonLogFormatter</text>
+      <text x="492" y="214" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ format(record): str</text>
+      <rect x="672" y="168" width="172" height="60" rx="6" fill="#f7f8fa"/>
+      <rect x="672" y="168" width="172" height="60" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="673" y="169" width="170" height="29" rx="5" fill="#eef1f5"/>
+      <rect x="673" y="192" width="170" height="6" fill="#eef1f5"/>
+      <line x1="672" y1="198" x2="844" y2="198" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="758" y="188" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">ConsoleLogFormatter</text>
+      <text x="684" y="214" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ format(record): str</text>
+      <rect x="480" y="260" width="364" height="72" rx="6" fill="#f7f8fa"/>
+      <rect x="480" y="260" width="364" height="72" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="481" y="261" width="362" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="481" y="298" width="362" height="6" fill="#eef1f5"/>
+      <line x1="480" y1="304" x2="844" y2="304" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="662" y="276" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«Context»</text>
+      <text x="662" y="294" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">setup_logging(level, log_format)</text>
+      <text x="492" y="320" fill="#42546a" font-size="8.8" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">Chọn JsonLogFormatter / ConsoleLogFormatter theo LOG_FORMAT</text>
+      <rect x="36" y="384" width="256" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="36" y="384" width="256" height="88" rx="6" fill="rgba(20,83,136,0.04)" stroke="#145388" stroke-width="1.1"/>
+      <rect x="37" y="385" width="254" height="43" rx="5" fill="rgba(20,83,136,0.12)"/>
+      <rect x="37" y="422" width="254" height="6" fill="rgba(20,83,136,0.12)"/>
+      <line x1="36" y1="428" x2="292" y2="428" stroke="rgba(20,83,136,0.45)" stroke-width="1"/>
+      <text x="164" y="400" fill="#145388" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«main.py · router.py»</text>
+      <text x="164" y="418" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Application &amp; Router Factory</text>
+      <text x="48" y="444" fill="#145388" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ create_app(): FastAPI</text>
+      <text x="48" y="460" fill="#145388" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ build_api_router(settings): APIRouter</text>
+      <rect x="312" y="384" width="256" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="312" y="384" width="256" height="88" rx="6" fill="#ffffff" stroke="#162436" stroke-width="1.1"/>
+      <rect x="313" y="385" width="254" height="43" rx="5" fill="#eef1f5"/>
+      <rect x="313" y="422" width="254" height="6" fill="#eef1f5"/>
+      <line x1="312" y1="428" x2="568" y2="428" stroke="rgba(22,36,54,0.22)" stroke-width="1"/>
+      <text x="440" y="400" fill="#42546a" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«api/dependencies/auth.py»</text>
+      <text x="440" y="418" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Permission Dependency Factory</text>
+      <text x="324" y="444" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ require_permissions(*codes): Dep</text>
+      <text x="324" y="460" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ enforce_maker_checker(...): None</text>
+      <rect x="588" y="384" width="256" height="88" rx="6" fill="#f7f8fa"/>
+      <rect x="588" y="384" width="256" height="88" rx="6" fill="rgba(15,118,110,0.04)" stroke="#0f766e" stroke-width="1.1"/>
+      <rect x="589" y="385" width="254" height="43" rx="5" fill="rgba(15,118,110,0.08)"/>
+      <rect x="589" y="422" width="254" height="6" fill="rgba(15,118,110,0.08)"/>
+      <line x1="588" y1="428" x2="844" y2="428" stroke="rgba(15,118,110,0.45)" stroke-width="1"/>
+      <text x="716" y="400" fill="#0f766e" font-size="9.5" font-weight="500" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" text-anchor="middle">«core/feature_flags.py»</text>
+      <text x="716" y="418" fill="#162436" font-size="11" font-weight="600" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif" text-anchor="middle">Feature Gate Factory (7 Flags)</text>
+      <text x="600" y="444" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ require_feature(flag): Callable</text>
+      <text x="600" y="460" fill="#42546a" font-size="9" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace">+ _build_disabled_procurement_guard()</text>
+      <line x1="28" y1="516" x2="852" y2="516" stroke="rgba(22,36,54,0.12)" stroke-width="1"/>
+      <text x="28" y="532" fill="#42546a" font-size="9.5" font-weight="600" font-family="'Geist Mono', 'IBM Plex Mono', 'DejaVu Sans Mono', ui-monospace, monospace" letter-spacing="0.14em">CHÚ GIẢI QUAN HỆ UML</text>
+      <line x1="28" y1="546" x2="54" y2="546" stroke="#162436" stroke-width="1.2" marker-end="url(#uml-triangle)"/>
+      <text x="60" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kế thừa (extends)</text>
+      <line x1="165" y1="546" x2="191" y2="546" stroke="#145388" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#uml-triangle-accent)"/>
+      <text x="197" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hiện thực (ABC)</text>
+      <line x1="302" y1="546" x2="328" y2="546" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-filled)"/>
+      <text x="334" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Hợp thành (owns)</text>
+      <line x1="439" y1="546" x2="465" y2="546" stroke="#162436" stroke-width="1.2" marker-start="url(#uml-diamond-hollow)"/>
+      <text x="471" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Kết tập (has)</text>
+      <line x1="576" y1="546" x2="602" y2="546" stroke="#42546a" stroke-width="1.2" marker-end="url(#uml-open)"/>
+      <text x="608" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Liên kết (assoc)</text>
+      <line x1="713" y1="546" x2="739" y2="546" stroke="#42546a" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#uml-open)"/>
+      <text x="745" y="550" fill="#42546a" font-size="10" font-family="'Be Vietnam Pro', 'Geist', 'DejaVu Sans', system-ui, sans-serif">Phụ thuộc (uses)</text>
+    </svg>
+  </div>
+</body>
+</html>

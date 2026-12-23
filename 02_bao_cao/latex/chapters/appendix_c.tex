@@ -1,0 +1,34 @@
+\chapter{Lịch sử commit}
+\label{app:git-log}
+
+\paragraph{Hiện trạng kho làm việc:}
+Thư mục dự án tại thời điểm biên soạn báo cáo không chứa thư mục siêu dữ liệu \code{.git/}. Theo nguyên tắc trung thực dữ liệu tuyệt đối, phụ lục này không tự tạo giả danh sách commit mà để sẵn hướng dẫn trích xuất và khung bảng để nhóm điền trực tiếp từ kho Git gốc trước khi nộp báo cáo cuối kỳ.
+
+\begin{lstlisting}[language=bash,caption={Các lệnh trích xuất lịch sử commit và thống kê đóng góp từ kho Git gốc}]
+# 1. Trich xuat danh sach commit khong gom merge commit:
+git log --oneline --no-merges --date=short --pretty=format:"%h | %ad | %an | %s"
+
+# 2. Thong ke tong so commit theo thanh vien:
+git shortlog -sn --no-merges --all
+
+# 3. Kiem tra danh sach nhanh va tag phat hanh:
+git branch -a
+git tag -l
+\end{lstlisting}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Khung bảng tổng hợp lịch sử commit thực tế]{Khung bảng tổng hợp lịch sử commit thực tế (trích từ \texttt{git log --oneline --no-merges})}
+  \label{tab:git-history}
+  \small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Commit} & \textbf{Ngày} & \textbf{Tác giả} & \textbf{Nội dung thay đổi (\texttt{git log --oneline --no-merges})} \\
+    \midrule
+    \multicolumn{4}{p{0.94\textwidth}}{\placeholder{Dán kết quả thực tế từ lệnh git log --oneline --no-merges trên kho Git gốc (tối thiểu các mốc khởi tạo schema 6 migrations, triển khai các phân hệ Core WMS, 3D Digital Twin, kiểm thử tự động và khắc phục Time-Drift).}} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Thống kê đóng góp thành viên:}
+\placeholder{Điền kết quả lệnh git shortlog -sn --no-merges --all cho Phan Mạnh Hùng (MSSV: 202418908) và Phan Tiến Hưng (MSSV: 202418912).}

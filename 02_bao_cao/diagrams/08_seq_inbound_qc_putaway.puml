@@ -1,0 +1,108 @@
+@startuml 08_seq_inbound_qc_putaway
+' SmartWMS 3D — Sequence Diagram: Nhập kho -> Tạo Lô/QR -> Kiểm định QC -> Split Putaway
+' Đối chiếu: operations.py, operations_service.py (L127, L334, L475, L641),
+'            batch_inventory_service.py (L116, L222), connection_manager.py (L187)
+
+autonumber
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam maxMessageSize 200
+
+actor "RECEIVING_STAFF" as RS
+actor "QC_INSPECTOR /\nWAREHOUSE_MANAGER" as QC
+participant "operations.py\n(FastAPI Router)" as Router
+participant "operations_service.py\n& batch_inventory_service.py" as Svc
+database "PostgreSQL 16\n(AsyncSession UoW)" as DB
+participant "ws_manager\n(ConnectionManager)" as WS
+
+== Pha 1: Tiếp nhận hàng tại Staging & Sinh Lô / Mã QR (BR-12, BR-17) ==
+RS -> Router : POST /api/v1/inbound-orders/{id}/receive\n[require_permissions("inbound:receive")]
+Router -> Svc : receive_inbound_order(session, actor, order_id, items_payload)
+Svc -> DB : SELECT InboundOrder FOR UPDATE\n+ enforce_warehouse_scope()
+Svc -> DB : Đọc SystemSetting("inbound_over_tolerance_pct")
+
+loop Với từng dòng hàng rec trong items_payload
+  Svc -> Svc : Kiểm tra BR-12: received_qty <= expected_qty * (1 + tol_pct)
+  alt Vượt dung sai cho phép (BR-12)
+    Svc --x Router : raise UnprocessableEntityException\n(422 OVER_RECEIPT_NOT_ALLOWED)
+    Router --x RS : 422 JSON Error Envelope (Rollback toàn bộ)
+  else Hợp lệ
+    Svc -> DB : SELECT Product (joinedload category)\n& SELECT WarehouseBin (staging) FOR UPDATE
+    opt Có cấu hình xác thực quét (M1 Scan Proof)
+      Svc -> Svc : enforce_operational_scan_proof(operation_type="RECEIVING")
+    end
+    Svc -> Svc : generate_batch_qr_token(batch_code, sku)\n[alias generate_qr_token, HMAC-SHA256, BR-17]
+    Svc -> DB : INSERT Batch (PENDING_QC hoặc RELEASED),\nInventoryStock (qty_quarantined nếu requires_qc),\nBatchEvent("RECEIVED")
+  end
+end
+
+alt Chưa nhận đủ các dòng của phiếu (not all_received)
+  Svc -> DB : Cập nhật InboundOrder.status = "RECEIVING"
+else Đã nhận đủ và có ít nhất 1 dòng cần QC (any_pending_qc)
+  Svc -> DB : Cập nhật InboundOrder.status = "QC_PENDING"
+else Đã nhận đủ và không yêu cầu QC
+  Svc -> DB : Cập nhật InboundOrder.status = "PUTAWAY"
+end
+Svc -> DB : append_audit_log("RECEIVE") + COMMIT
+Svc -> WS : broadcast_warehouse(wh_id, "INBOUND_RECEIVED", ...)
+WS --> RS : Push WS sequence + cập nhật 3D Twin
+Router --> RS : 200 OK {status, batches[]}
+
+== Pha 2: Kiểm định Chất lượng QC & Ngoại lệ Override (BR-08, BR-15) ==
+opt Phiếu có lô ở trạng thái PENDING_QC
+  QC -> Router : POST /api/v1/qc-inspections\n[require_permissions("qc:inspect")]
+  Router -> Svc : create_qc_inspection(session, actor, data)
+  Svc -> DB : SELECT Batch FOR UPDATE\n+ SELECT InventoryStock ORDER BY (bin_id, batch_id) FOR UPDATE
+  alt result == "PASS"
+    Svc -> DB : Batch.status="RELEASED", giảm qty_quarantined,\nINSERT BatchEvent("QC_PASSED")
+  else result == "CONDITIONAL_PASS"
+    Svc -> DB : Batch.qc_status="CONDITIONAL", Batch.status="RELEASED",\ngiải phóng passed_qty, giữ failed_qty cách ly,\nINSERT BatchEvent("QC_CONDITIONAL")
+  else result == "FAIL"
+    Svc -> DB : Batch.status="QUARANTINED", giữ 100% qty_quarantined,\nINSERT BatchEvent("QC_FAILED"),\nupsert_active_alert("QC_FAIL", severity="HIGH")
+  end
+  Svc -> DB : append_audit_log("QC_INSPECT") + COMMIT
+  Svc -> WS : broadcast_warehouse(wh_id, "QC_COMPLETED", ...)
+  opt Phát sinh cảnh báo QC_FAIL mới
+    Svc -> WS : broadcast_alert(alert_payload)
+  end
+  Router --> QC : 201 Created {inspection_code, result, batch_status}
+
+  opt Quản lý ghi đè kết quả QC (QC Override)
+    QC -> Router : POST /api/v1/qc-inspections/{id}/override\n[require_permissions("qc:override")]
+    Router -> Svc : override_qc_inspection(...)
+    Svc -> DB : enforce_maker_checker(actor, qc.inspector_id) [BR-15]
+    Svc -> DB : Đồng bộ nguyên tử Batch, InventoryStock & BatchEvent("QC_OVERRIDDEN") + COMMIT
+  end
+end
+
+== Pha 3: Xếp kệ Phân tách (Split Putaway) & Kiểm tải 3 cấp (BR-05, BR-06, BR-07) ==
+RS -> Router : POST /api/v1/inbound-orders/{id}/putaway\n[require_permissions("inbound:putaway")]
+Router -> Svc : putaway_inbound_order(session, actor, order_id, allocations)
+Svc -> DB : SELECT InboundOrder FOR UPDATE
+
+loop Bước khóa 1: Với từng to_bin_id đã sắp xếp tăng dần
+  Svc -> Svc : validate_bin_putaway(session, bin_id, product, batch_id, qty)
+  Svc -> DB : Khóa FOR UPDATE theo thứ tự Rack -> Level -> Bin
+  Svc -> DB : Kiểm tra BR-06 (zone_type == storage_type),\nBR-07 (allow_mixed_batches), BR-05 (tải Bin/Level/Rack)
+  alt Vi phạm BR-05 / BR-06 / BR-07
+    Svc --x Router : raise BinCapacityExceededException / ConflictException (409)
+    Router --x RS : 409 JSON Error Envelope (Rollback)
+  end
+end
+
+Svc -> DB : Bước khóa 2: lock_stocks_canonical(session, stock_pairs)\n[SELECT InventoryStock ORDER BY (bin_id ASC, batch_id ASC) FOR UPDATE]
+
+loop Với từng dòng phân bổ alloc
+  Svc -> DB : Giảm qty_on_hand tại Staging Bin,\ntăng/tạo InventoryStock tại Storage Bin,\nINSERT BatchEvent("PUTAWAY")
+end
+
+alt Staging Bin đã hết tồn khả dụng
+  Svc -> DB : InboundOrder.status = "COMPLETED"
+else Còn tồn tại Staging (Partial Putaway)
+  Svc -> DB : InboundOrder.status = "PUTAWAY"
+end
+Svc -> DB : append_audit_log("PUTAWAY") + COMMIT
+Svc -> WS : broadcast_warehouse(wh_id, "PUTAWAY_COMPLETED", ...)\n[tăng warehouses.scene_sequence + PG NOTIFY]
+Router --> RS : 200 OK {id, status}
+
+@enduml

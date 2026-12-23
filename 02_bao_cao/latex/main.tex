@@ -1,0 +1,221 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+% === Mã hóa tiếng Việt tương thích trực tiếp Overleaf pdflatex (không cần --shell-escape) ===
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+
+% Bảo đảm macro ký tự T5 luôn khả dụng trong mọi ngữ cảnh font (kể cả listings literate)
+\DeclareTextSymbolDefault{\OHORN}{T5}
+\DeclareTextSymbolDefault{\ohorn}{T5}
+\DeclareTextSymbolDefault{\UHORN}{T5}
+\DeclareTextSymbolDefault{\uhorn}{T5}
+\DeclareTextSymbolDefault{\dj}{T5}
+\DeclareTextSymbolDefault{\DJ}{T5}
+
+% === Bố cục trang chuẩn học thuật ĐHBK Hà Nội ===
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=3.0cm,right=2.0cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+
+% === Gói bảng, hình ảnh, màu sắc, toán học ===
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.45}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{2}
+\setcounter{totalnumber}{3}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[hyphens,obeyspaces,spaces]{url}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\/\do-\do\_\do\.\do\:\do\(\do\)\do\,\do\=}
+\makeatother
+
+% === Định dạng tiêu đề Chương & Mục gọn gàng ===
+\titleformat{\chapter}[display]
+  {\normalfont\Large\bfseries\color{blue!45!black}}
+  {\chaptertitlename\ \thechapter}{8pt}{\LARGE\bfseries\color{black}}
+\titlespacing*{\chapter}{0pt}{-12pt}{18pt}
+
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  justification=centering,
+  skip=6pt
+}
+
+% === Header / Footer ===
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textit{BTL MI4090 -- Hệ thống Quản lý Kho Hàng Thông minh (SmartWMS 3D)}}
+\fancyhead[R]{\small\textit{\nouppercase{\leftmark}}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\setlength{\headheight}{15pt}
+
+% === Cấu hình listings hỗ trợ đầy đủ ký tự tiếng Việt UTF-8 trên pdflatex ===
+\definecolor{codebg}{RGB}{248,250,252}
+\definecolor{codeframe}{RGB}{203,213,225}
+\definecolor{codekw}{RGB}{29,78,216}
+\definecolor{codestr}{RGB}{21,128,61}
+\definecolor{codecmt}{RGB}{100,116,139}
+\definecolor{placeholdercolor}{RGB}{180,35,24}
+
+\lstdefinelanguage{TypeScript}{
+  keywords={async, await, break, case, catch, class, const, continue, default, delete, do, else, enum, export, extends, false, finally, for, from, function, if, implements, import, in, instanceof, interface, let, new, null, number, of, private, protected, public, readonly, return, static, string, super, switch, this, throw, true, try, type, typeof, undefined, var, void, while},
+  sensitive=true,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]',
+  morestring=[b]",
+  morestring=[b]`,
+}
+
+\lstdefinestyle{wmsstyle}{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekw}\bfseries,
+  stringstyle=\color{codestr},
+  commentstyle=\color{codecmt}\itshape,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=8pt,
+  stepnumber=1,
+  breaklines=true,
+  breakatwhitespace=false,
+  tabsize=4,
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true,
+  extendedchars=true,
+  captionpos=b,
+  xleftmargin=1.4em,
+  framexleftmargin=1.0em
+}
+\lstdefinestyle{wmsutf8}{
+  style=wmsstyle,
+  literate=
+    {à}{{\`a}}1 {á}{{\'a}}1 {â}{{\^a}}1 {ã}{{\~a}}1 {é}{{\'e}}1 {ê}{{\^e}}1
+    {ì}{{\`i}}1 {í}{{\'i}}1 {ò}{{\`o}}1 {ó}{{\'o}}1 {ô}{{\^o}}1 {ý}{{\'y}}1
+    {ă}{{\u{a}}}1 {đ}{{\dj}}1 {ơ}{{\ohorn}}1 {ư}{{\uhorn}}1
+    {ạ}{{\d{a}}}1 {ả}{{\h{a}}}1 {ấ}{{\'{\^a}}}1 {ầ}{{\`{\^a}}}1 {ẩ}{{\h{\^a}}}1
+    {ắ}{{\'{\u{a}}}}1 {ặ}{{\d{\u{a}}}}1
+    {ế}{{\'{\^e}}}1 {ề}{{\`{\^e}}}1 {ể}{{\h{\^e}}}1 {ệ}{{\d{\^e}}}1
+    {ỉ}{{\h{i}}}1 {ị}{{\d{i}}}1
+    {ọ}{{\d{o}}}1 {ố}{{\'{\^o}}}1 {ồ}{{\`{\^o}}}1 {ổ}{{\h{\^o}}}1 {ộ}{{\d{\^o}}}1
+    {ớ}{{\'{\ohorn}}}1 {ờ}{{\`{\ohorn}}}1 {ở}{{\h{\ohorn}}}1 {ợ}{{\d{\ohorn}}}1
+    {ụ}{{\d{u}}}1 {ủ}{{\h{u}}}1 {ử}{{\h{\uhorn}}}1 {ự}{{\d{\uhorn}}}1
+    {–}{{-}}1
+}
+\lstset{style=wmsstyle}
+\renewcommand{\lstlistingname}{Mã nguồn}
+
+% === Đặt lại nhãn danh mục cho nhất quán tiếng Việt ===
+\addto\captionsvietnamese{%
+  \renewcommand{\contentsname}{Mục lục}%
+  \renewcommand{\listfigurename}{Danh mục hình}%
+  \renewcommand{\listtablename}{Danh mục bảng}%
+  \renewcommand{\bibname}{Tài liệu tham khảo}%
+  \renewcommand{\figurename}{Hình}%
+  \renewcommand{\tablename}{Bảng}%
+  \renewcommand{\chaptername}{Chương}%
+}
+
+% === Macro chuẩn cho sơ đồ kiến trúc/UML (ưu tiên PDF vector sắc nét, dự phòng PNG/JPG) ===
+\newcommand{\includeDiagram}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \IfFileExists{../diagrams/rendered/#1.pdf}{%
+      \includegraphics[width=0.98\textwidth,height=0.72\textheight,keepaspectratio]{../diagrams/rendered/#1.pdf}%
+    }{%
+      \IfFileExists{../diagrams/rendered/#1.png}{%
+        \includegraphics[width=0.98\textwidth,height=0.72\textheight,keepaspectratio]{../diagrams/rendered/#1.png}%
+      }{%
+        \IfFileExists{../diagrams/rendered/#1.jpg}{%
+          \includegraphics[width=0.98\textwidth,height=0.72\textheight,keepaspectratio]{../diagrams/rendered/#1.jpg}%
+        }{%
+          \fcolorbox{gray!70}{gray!8}{%
+            \begin{minipage}{0.92\textwidth}
+              \centering
+              \vspace{0.9cm}
+              {\normalsize\bfseries [Sơ đồ chưa được kết xuất sang PDF/ảnh]}\\[0.4em]
+              {\small\nolinkurl{report/diagrams/html/#1.html}}\\[0.35em]
+              {\footnotesize Để hiển thị hình vẽ trong PDF, hãy kết xuất tệp nguồn vào
+              \nolinkurl{report/diagrams/rendered/#1.pdf} (xem hướng dẫn tại \nolinkurl{report/diagrams/README.md}).}
+              \vspace{0.9cm}
+            \end{minipage}%
+          }%
+        }%
+      }%
+    }%
+    \caption{#2}
+    \label{#3}
+  \end{figure}%
+}
+
+% === Macro chuỗi mã nguồn có hỗ trợ ngắt dòng tự động trong bảng hẹp (tránh overfull hbox) ===
+\DeclareUrlCommand\code{\urlstyle{tt}}
+
+% === Macro thống nhất trích dẫn nguồn mã theo nguyên tắc 3 ===
+\newcommand{\codecite}[1]{%
+  \par\noindent{\small\raggedright\textit{Nguồn mã:} ``#1''\par}\vspace{0.2em}%
+}
+
+% === Macro đánh dấu nổi bật thông tin hành chính / minh chứng cần bổ sung ===
+\newcommand{\placeholder}[1]{%
+  \textcolor{placeholdercolor}{\textbf{[CẦN BỔ SUNG: #1]}}%
+}
+
+% === Hyperref luôn nạp cuối cùng ===
+\usepackage[unicode,colorlinks=true,linkcolor=blue!55!black,urlcolor=blue!65!black,citecolor=green!45!black]{hyperref}
+
+\begin{document}
+
+% ==================== PHẦN MỞ ĐẦU (TRANG BÌA + LA MÃ i, ii, iii) ====================
+\input{chapters/frontmatter}
+
+% ==================== NỘI DUNG CHÍNH (ĐÁNH SỐ TRANG Ả RẬP 1..) ====================
+\clearpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{chapters/ch01}
+\input{chapters/ch02}
+\input{chapters/ch03}
+\input{chapters/ch04}
+\input{chapters/ch05}
+\input{chapters/ch06}
+\input{chapters/ch07}
+\input{chapters/ch08}
+
+% ==================== TÀI LIỆU THAM KHẢO ====================
+\input{chapters/references}
+
+% ==================== PHỤ LỤC A - D ====================
+\appendix
+\input{chapters/appendix_a}
+\input{chapters/appendix_b}
+\input{chapters/appendix_c}
+\input{chapters/appendix_d}
+
+\end{document}

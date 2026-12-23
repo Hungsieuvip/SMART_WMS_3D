@@ -1,0 +1,189 @@
+\chapter{Thiết kế hướng đối tượng}
+
+\section{Kiến trúc hệ thống và lưu trữ dữ liệu}
+
+\subsection{Kiến trúc 4 tầng và hạ tầng triển khai}
+
+SmartWMS 3D được thiết kế theo mô hình ứng dụng web tách biệt giữa giao diện SPA (\textit{Single Page Application}) và máy chủ API bất đồng bộ, triển khai khép kín trên \textbf{6 dịch vụ Docker Compose} (\nolinkurl{docker-compose.yml}): \texttt{postgres} (PostgreSQL 16), \texttt{db-init} (khởi tạo + nạp dữ liệu mẫu), \texttt{db-migrate} (chạy migration có khóa), \texttt{backend} (FastAPI + Uvicorn 2 tiến trình worker), \texttt{wms\_worker} (tiến trình nền độc lập \nolinkurl{backend/app/worker.py}) và \texttt{frontend} (Nginx vừa phục vụ gói tĩnh vừa làm reverse proxy cho \texttt{/api/v1} và \texttt{/ws}).
+
+Bên trong máy chủ Backend (\nolinkurl{backend/app/}), mã nguồn được tổ chức thành \textbf{4 tầng trách nhiệm} như minh họa ở Hình~\ref{fig:system-architecture}:
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Tầng API \& Truyền tải (\nolinkurl{app/api/} và \nolinkurl{app/main.py}):} Khởi tạo ứng dụng qua \texttt{create\_app()}, gắn middleware quan sát/bảo mật, endpoint \texttt{/metrics}, lắp ráp \textbf{15 router REST} qua \texttt{build\_api\_router(settings)} có cổng 7 Feature Flags, xác thực Zero-Trust tại \nolinkurl{api/dependencies/auth.py}, và cung cấp 3 kênh WebSocket tại \nolinkurl{api/ws.py}.
+  \item \textbf{Tầng Dịch vụ Ứng dụng (\nolinkurl{app/application/services/}):} Gồm \textbf{15 module dịch vụ viết theo phong cách hàm (Functional Services)} với tổng cộng \textbf{16.718 dòng} mã Python (không tính \texttt{\_\_init\_\_.py}), điều phối giao dịch đa bảng trên \texttt{AsyncSession}, khóa hàng chống deadlock (\texttt{lock\_stocks\_canonical}), kiểm tra quy tắc nghiệp vụ và phát sự kiện WebSocket sau khi commit thành công.
+  \item \textbf{Tầng Miền (\nolinkurl{app/domain/}):} Độc lập hoàn toàn với FastAPI và SQLAlchemy, bao gồm cây kế thừa \textbf{12 lớp ngoại lệ miền} (\nolinkurl{domain/exceptions.py}) và \textbf{2 module thuật toán thuần} (\nolinkurl{domain/solvers/optimization_solvers.py} -- 1.021 dòng; \nolinkurl{domain/solvers/inventory_intelligence_solvers.py} -- 695 dòng) sử dụng \textbf{13 Value Objects bất biến} (\texttt{@dataclass(frozen=True)}).
+  \item \textbf{Tầng Hạ tầng \& Lõi (\nolinkurl{app/infrastructure/} và \nolinkurl{app/core/}):} Chứa 76 lớp thực thể SQLAlchemy 2.0 Async, \texttt{ConnectionManager} đồng bộ WebSocket đa worker bằng PostgreSQL \texttt{LISTEN/NOTIFY} (\texttt{channel="wms\_events"}), bộ xuất Excel/PDF/QR (\nolinkurl{exporters.py}), dịch vụ mật mã/JWT/HMAC QR (\nolinkurl{security/}), bộ đệm TTL (\texttt{SettingsTTLCache}), \texttt{DevEmailSink}, cấu hình \texttt{Settings}, bộ ghi log có che giấu thông tin nhạy cảm và giới hạn tần suất (\texttt{SlidingWindowRateLimiter}).
+\end{enumerate}
+
+\textbf{Kiểm toán thẳng thắn ranh giới tầng trong mã nguồn thực tế:} Hệ thống \textbf{không khai báo tầng Repository Interface} (\texttt{ABC}/\texttt{Protocol}); thay vào đó các hàm service thao tác trực tiếp trên \texttt{AsyncSession} của SQLAlchemy theo mẫu \textit{Unit of Work}. Ngoài ra, trong số 15 router REST, có \textbf{10 router ủy quyền hoàn toàn qua tầng Service} (0 truy vấn SQLAlchemy trực tiếp: \texttt{auth}, \texttt{bi\_intelligence}, \texttt{cycle\_counts}, \texttt{dev\_emails}, \texttt{procurement}, \texttt{products}, \texttt{suppliers}, \texttt{users\_roles}, \texttt{warehouses}, \texttt{workflows}) và \textbf{5 router có thực thi truy vấn SQLAlchemy trực tiếp} gồm \texttt{intelligence.py} (1.522 dòng -- 41 lượt \texttt{select/func/text} cho Dashboard, 6 báo cáo, Alerts, Audit, Settings), \texttt{operations.py} (14 lượt), \texttt{batch\_inventory.py} (12 lượt), \texttt{health.py} (4 lượt kiểm kết nối) và \texttt{scan.py} (2 lượt). Hạn chế kiến trúc này được phân tích chi tiết ở Mục~\ref{sec:design-evaluation}.
+
+\includeDiagram{02_system_architecture}{Kiến trúc 4 tầng Backend, giao diện React/Three.js và hạ tầng triển khai Docker Compose}{fig:system-architecture}
+\FloatBarrier
+
+\subsection{Thiết kế lưu trữ dữ liệu, 6 Migrations và 34 Triggers PostgreSQL}
+
+Cơ sở dữ liệu PostgreSQL 16 là lớp bảo vệ bất biến cuối cùng của toàn hệ thống với tổng cộng \textbf{76 bảng} (\textbf{65 bảng trong schema \texttt{public}} và \textbf{11 bảng trong schema \texttt{analytics}}), được bảo vệ bởi \textbf{158 khóa ngoại}, \textbf{185 ràng buộc \texttt{CheckConstraint}}, \textbf{46 ràng buộc \texttt{UniqueConstraint}} và \textbf{34 trigger PL/pgSQL}:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{22 triggers \texttt{*\_set\_updated\_at}:} Tự động cập nhật dấu thời gian \texttt{updated\_at} trên 22 bảng có cột theo dõi chỉnh sửa.
+  \item \textbf{6 triggers bất biến \& cấm \texttt{TRUNCATE}:} Bảo vệ tuyệt đối tính chỉ-nối (\textit{append-only}) cho 3 bảng sổ cái lịch sử \texttt{batch\_events} (\texttt{BR-03}), \texttt{audit\_logs} (\texttt{BR-04}) và \texttt{scan\_verifications} (M1). Mọi thao tác \texttt{UPDATE}, \texttt{DELETE} hoặc \texttt{TRUNCATE} đều bị PostgreSQL từ chối với mã \texttt{SQLSTATE 42501} và ánh xạ về HTTP \texttt{403 IMMUTABLE\_RECORD}.
+  \item \textbf{3 triggers bảo toàn phi chuẩn hóa có kiểm soát:} \texttt{trg\_warehouse\_bins\_wh\_consistency}, \texttt{trg\_inventory\_stocks\_consistency} và \texttt{trg\_inventory\_adjustments\_consistency} tự động kiểm chứng \texttt{warehouse\_id}/\texttt{product\_id} khớp tuyệt đối với bảng cha.
+  \item \textbf{3 triggers cấm di chuyển cha xuyên kho:} \texttt{trg\_zones\_no\_cross\_wh\_reparent}, \texttt{trg\_racks\_no\_cross\_wh\_reparent} và \texttt{trg\_levels\_no\_cross\_wh\_reparent} ngăn sai lệch phân cấp không gian kho 4 cấp.
+\end{itemize}
+
+Toàn bộ lược đồ cơ sở dữ liệu được tiến hóa có kiểm soát qua \textbf{6 bản Alembic migration} tuần tự trong \nolinkurl{backend/alembic/versions/} (Bảng~\ref{tab:migrations}). Kịch bản dữ liệu mẫu (\nolinkurl{backend/scripts/seed_data.py}, sử dụng đồng hồ động \texttt{\_resolve\_seed\_clock(reference\_utc)}) khởi tạo sạch \textbf{5.675 bản ghi} trên \textbf{42 bảng có dữ liệu} (1.292 dòng trên 41 bảng \texttt{public.*} và 4.383 dòng trong \texttt{analytics.dim\_date}), thỏa mãn chính xác hợp đồng đối soát kế toán: tổng tồn vật lý $18.500 = 24.000 \text{ (nhập)} - 5.380 \text{ (xuất)} - 120 \text{ (điều chỉnh ròng)}$, khả dụng $14.450 = 18.500 - 1.450 \text{ (giữ chỗ)} - 2.600 \text{ (cách ly)}$, tỷ lệ đạt QC $9/12 = 75{,}00\%$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Chuỗi 6 bản Alembic Migration tiến hóa lược đồ PostgreSQL 16}
+  \label{tab:migrations}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c>{\raggedright\arraybackslash}p{4.7cm}r>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{STT} & \textbf{Tệp migration} & \textbf{Số dòng} & \textbf{Nội dung chính khởi tạo / gia cố} \\
+    \midrule
+    1 & \code{20261202_01_init_36_tables_and_triggers.py} & 1.168 & Khởi tạo 36 bảng lõi \code{public.*}, các ràng buộc Check/Unique/FK và triggers \code{updated_at}, \code{immutable}, nhất quán phi chuẩn hóa. \\
+    2 & \code{20261205_02_m0_hardening_indexes_triggers_concurrency.py} & 586 & Gia cố M0: thêm \code{no_truncate}, 3 trigger cấm reparent xuyên kho, bảng \code{idempotency_keys}, \code{rate_limit_buckets}, cột \code{scene_sequence}. \\
+    3 & \code{20261206_03_m1_barcode_qr_and_cycle_counting.py} & 292 & M1: thêm 4 bảng \code{scan_verifications} (+2 trigger bất biến), \code{cycle_count_plans/sessions/lines}, cột \code{location_qr_token} \& \code{barcode}. \\
+    4 & \code{20261207_04_m2_intelligence_and_analytics_schema.py} & 482 & M2: tạo schema \code{analytics} (11 bảng, nạp sẵn 4.383 ngày \code{dim_date} 2024--2035) và 3 bảng \code{public} (\code{product_warehouse_policies}, \code{demand_forecasts}, \code{job_runs}). \\
+    5 & \code{20261208_05_m3_procurement_and_workflow_automation.py} & 531 & M3: thêm 7 bảng Procurement (PR/PO, Scorecard, Replenishment) và 9 bảng Workflows (Approval, SLA, Exception, Scheduled Reports). \\
+    6 & \code{20261209_06_auth_sessions_recovery_and_scope.py} & 166 & M4 Auth: thêm 4 bảng \code{user_sessions}, \code{password_reset_tokens}, \code{password_history}, \code{user_warehouses} và cột \code{must_change_password}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Thực thể, thuộc tính và sơ đồ lớp}
+
+\subsection{Tổng quan kiểm kê các lớp thực sự tồn tại trong kho mã nguồn}
+
+Toàn bộ các lớp trong SmartWMS 3D được kiểm kê trực tiếp từ mã nguồn thực tế (tuyệt đối loại bỏ các tên lớp chỉ nằm trong tài liệu cũ nhưng không có trong code). Cụ thể, hệ thống bao gồm:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{4 lớp nền tảng ORM (\nolinkurl{infrastructure/db/base.py}):} \texttt{Base(DeclarativeBase)}, \texttt{UUIDPrimaryKeyMixin}, \texttt{CreatedAtMixin}, \texttt{TimestampMixin(CreatedAtMixin)}.
+  \item \textbf{76 lớp ORM Entity} chia trên 9 tệp trong \nolinkurl{backend/app/infrastructure/db/models/} (Bảng~\ref{tab:orm-groups}).
+  \item \textbf{12 lớp Ngoại lệ miền} kế thừa \texttt{AppException} (\nolinkurl{domain/exceptions.py}).
+  \item \textbf{13 Value Objects bất biến} (\texttt{@dataclass(frozen=True)}) trong \nolinkurl{domain/solvers/} (7 lớp trong \texttt{optimization\_solvers.py}, 6 lớp trong \texttt{inventory\_intelligence\_solvers.py}).
+  \item \textbf{12 lớp Core / API / Infrastructure:} \texttt{Settings}, \texttt{SensitiveDataFilter}, \texttt{JsonLogFormatter}, \texttt{ConsoleLogFormatter}, \texttt{MetricsRegistry}, \texttt{SlidingWindowRateLimiter}, \texttt{CurrentUser}, \texttt{LogoutContext}, \texttt{PaginationParams}, \texttt{SettingsTTLCache}, \texttt{DevEmailSink}, \texttt{ConnectionManager}.
+  \item \textbf{98 lớp Pydantic DTO} xác thực đầu vào/đầu ra tầng API (56 lớp trong \nolinkurl{api/v1/schemas/} và 42 lớp inline trong 8 router).
+  \item \textbf{2 lớp TypeScript phía Frontend:} \texttt{ErrorBoundary extends React.Component} (\nolinkurl{frontend/src/components/ui/ErrorBoundary.tsx}) và \texttt{ApiClientError extends Error} (\nolinkurl{frontend/src/services/api/httpClient.ts}).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption[Phân nhóm 76 lớp thực thể ORM theo tệp nguồn (models/)]{Phân nhóm 76 lớp thực thể ORM theo tệp nguồn trong \texttt{backend/app/infrastructure/db/models/}}
+  \label{tab:orm-groups}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c>{\ttfamily}l>{\centering\arraybackslash}p{1.2cm}>{\centering\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{STT} & \textbf{\textrm{Tệp model}} & \textbf{Số lớp} & \textbf{Chế độ} & \textbf{Danh sách thực thể ORM thực tế} \\
+    \midrule
+    1 & identity.py & 10 & Core & \texttt{User}, \texttt{Role}, \texttt{Permission}, \texttt{RolePermission}, \texttt{UserRole}, \texttt{RefreshToken}, \texttt{UserSession}, \texttt{PasswordResetToken}, \texttt{PasswordHistory}, \texttt{UserWarehouse} \\
+    2 & master\_topology.py & 8 & Core & \texttt{Supplier}, \texttt{ProductCategory}, \texttt{Product}, \texttt{Warehouse}, \texttt{WarehouseZone}, \texttt{WarehouseRack}, \texttt{WarehouseLevel}, \texttt{WarehouseBin} \\
+    3 & batch\_inventory.py & 6 & Core & \texttt{Batch}, \texttt{BatchEvent}, \texttt{InventoryStock}, \texttt{InventoryAdjustment}, \texttt{BatchRecall}, \texttt{BatchRecallImpact} \\
+    4 & operations.py & 10 & Core + SO Flag & \texttt{InboundOrder}, \texttt{InboundOrderItem}, \texttt{SalesOrder}, \texttt{SalesOrderItem}, \texttt{OutboundOrder}, \texttt{OutboundOrderItem}, \texttt{PickTask}, \texttt{StockTransfer}, \texttt{StockTransferItem}, \texttt{QualityInspection} \\
+    5 & floor\_ops.py & 4 & Core (M1) & \texttt{ScanVerification}, \texttt{CycleCountPlan}, \texttt{CycleCountSession}, \texttt{CycleCountLine} \\
+    6 & intelligence.py & 8 & Core & \texttt{Alert}, \texttt{AlertDelivery}, \texttt{OptimizationRun}, \code{OptimizationRecommendation}, \texttt{AuditLog}, \texttt{SystemSetting}, \texttt{IdempotencyKey}, \texttt{RateLimitBucket} \\
+    7 & procurement.py & 7 & Flagged & \texttt{SupplierProduct}, \texttt{PurchaseRequisition}, \code{PurchaseRequisitionItem}, \texttt{PurchaseOrder}, \texttt{PurchaseOrderItem}, \texttt{SupplierScorecard}, \code{ReplenishmentSuggestion} \\
+    8 & workflows.py & 9 & Flagged & \texttt{ApprovalRule}, \texttt{ApprovalRequest}, \texttt{ApprovalStep}, \code{OperationalException}, \texttt{SlaPolicy}, \texttt{SlaInstance}, \texttt{NotificationOutbox}, \texttt{ScheduledReport}, \texttt{ScheduledReportRun} \\
+    9 & analytics.py & 14 & Flagged (3 pub + 11 ana) & \code{ProductWarehousePolicy}, \texttt{DemandForecast}, \texttt{JobRun}; và 11 bảng \texttt{analytics.*} (\texttt{DimDate}, \texttt{EtlWatermark}, 6 \texttt{Fact*}, 2 \texttt{Mart*}, \texttt{DataQualityResult}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Sơ đồ lớp tổng quan và tách theo 4 cụm nghiệp vụ cốt lõi}
+
+Hình~\ref{fig:class-overview} trình bày bức tranh tổng thể liên kết giữa 5 cụm thực thể cốt lõi của phiên bản Lean Core WMS, sau đó được phân rã chi tiết thuộc tính, khóa và phương thức thành 4 sơ đồ lớp chuyên biệt tại Hình~\ref{fig:class-identity-rbac}, Hình~\ref{fig:class-master-topology}, Hình~\ref{fig:class-batch-inventory} và Hình~\ref{fig:class-operations-cycle}.
+
+\includeDiagram{03_class_overview}{Sơ đồ lớp tổng quan liên kết 5 cụm miền cốt lõi (Lean Core WMS)}{fig:class-overview}
+\FloatBarrier
+
+\paragraph{Cụm 1 -- Định danh, RBAC, Phiên đa thiết bị và Phạm vi Kho (Hình~\ref{fig:class-identity-rbac}):}
+Trung tâm của cụm là \texttt{User} lưu thông tin định danh, mật khẩu băm Argon2id, bộ đếm thu hồi tức thời \texttt{token\_version} và cờ \texttt{must\_change\_password}. Phân quyền được mô hình hóa tường minh qua hai thực thể liên kết có thuộc tính là \texttt{UserRole} (\texttt{assigned\_by}, \texttt{assigned\_at}) và \texttt{RolePermission} (\texttt{granted\_at}), kết hợp \texttt{UserWarehouse} để giới hạn phạm vi dữ liệu theo kho. Phiên đăng nhập đa thiết bị được quản lý bởi cặp \texttt{UserSession} -- \texttt{RefreshToken} (xoay vòng theo chuỗi \texttt{family\_id} và \texttt{replaced\_by\_id} nhằm phát hiện tái sử dụng token), cùng \texttt{PasswordResetToken} và \texttt{PasswordHistory}. Ở thời điểm chạy, hàm \texttt{build\_current\_user()} chuyển đổi \texttt{User} thành đối tượng nhẹ \texttt{CurrentUser} (\texttt{@dataclass(slots=True)}) đóng gói 3 thuộc tính suy diễn \texttt{primary\_role}, \texttt{is\_super\_admin} và \texttt{has\_global\_warehouse\_scope}.
+
+\includeDiagram{04_class_identity_rbac}{Sơ đồ lớp Cụm 1: Định danh, RBAC, Phiên đa thiết bị, Phạm vi kho và \texttt{CurrentUser}}{fig:class-identity-rbac}
+\FloatBarrier
+
+\paragraph{Cụm 2 -- Danh mục Sản phẩm, Nhà cung cấp và Cấu trúc Kho 4 cấp 3D (Hình~\ref{fig:class-master-topology}):}
+\texttt{ProductCategory} hình thành cây phân cấp tự tham chiếu (\texttt{parent\_id}) mang chính sách \texttt{requires\_qc}, \texttt{requires\_expiry} và \texttt{storage\_requirement}. \texttt{Product} lưu thông số vật lý (\texttt{unit\_weight\_kg}, \texttt{unit\_volume\_m3}) phục vụ tính tải trọng 3 cấp, loại bảo quản (\texttt{storage\_type}), chiến lược xuất (\texttt{tracking\_strategy}: \texttt{FEFO}/\texttt{FIFO}) và phân loại \texttt{abc\_class}/\texttt{xyz\_class}. Không gian vật lý kho được mô hình hóa theo cây 4 cấp có tọa độ 3D đầy đủ: \texttt{Warehouse} (kích thước sàn, tọa độ cửa nhập/xuất và bộ đếm đồng bộ 3D \texttt{scene\_sequence}) $\rightarrow$ \texttt{WarehouseZone} (\texttt{zone\_type}, dải nhiệt độ, màu hiển thị) $\rightarrow$ \texttt{WarehouseRack} (\texttt{aisle\_code}, góc xoay \texttt{rotation\_y\_deg}, \texttt{max\_load\_kg}) $\rightarrow$ \texttt{WarehouseLevel} (\texttt{elevation\_y\_m}, \texttt{max\_load\_kg}, \texttt{is\_ergonomic\_zone}) $\rightarrow$ \texttt{WarehouseBin} (tọa độ 3D, \texttt{location\_qr\_token}, \texttt{max\_weight\_kg}, \texttt{max\_volume\_m3}, \texttt{allow\_mixed\_batches}).
+
+\includeDiagram{05_class_master_topology}{Sơ đồ lớp Cụm 2: Danh mục Sản phẩm, Nhà cung cấp và Cấu trúc Kho 4 cấp 3D}{fig:class-master-topology}
+\FloatBarrier
+
+\paragraph{Cụm 3 -- Hạt nhân Lô hàng, Sổ cái Tồn kho và Thu hồi Lô (Hình~\ref{fig:class-batch-inventory}):}
+\texttt{Batch} đóng vai trò nút trung tâm liên kết \texttt{Product}, \texttt{Supplier}, mã QR HMAC (\texttt{qr\_token}) và trạng thái vòng đời kép (\texttt{qc\_status}, \texttt{status}). Tồn kho thực tế được lưu duy nhất theo từng cặp \texttt{(bin\_id, batch\_id)} trong \texttt{InventoryStock} với thuộc tính suy diễn chỉ đọc \texttt{qty\_available}, mọi biến động được nối vào sổ cái bất biến \texttt{BatchEvent} (đánh số tự tăng \texttt{sequence\_no}), đi kèm \texttt{InventoryAdjustment} (Maker--Checker) và cặp hợp thành \texttt{BatchRecall} -- \texttt{BatchRecallImpact} cho quy trình thu hồi 2 bước.
+
+\includeDiagram{06_class_batch_inventory}{Sơ đồ lớp Cụm 3: Lô hàng (\texttt{Batch}), Sổ cái Tồn kho (\texttt{InventoryStock}, \texttt{BatchEvent}) và Thu hồi Lô}{fig:class-batch-inventory}
+\FloatBarrier
+
+\paragraph{Cụm 4 -- Chứng từ Nghiệp vụ Kho và Kiểm kê Định kỳ M1 (Hình~\ref{fig:class-operations-cycle}):}
+Các chứng từ vận hành trong \nolinkurl{operations.py} và \nolinkurl{floor_ops.py} được tách thành 4 phân cụm Master--Detail kèm trường khóa lạc quan \texttt{row\_version}: (4A) \texttt{InboundOrder} -- \texttt{InboundOrderItem} và \texttt{QualityInspection}; (4B) \texttt{OutboundOrder} -- \texttt{OutboundOrderItem} và \texttt{PickTask}; (4C) \texttt{StockTransfer} -- \texttt{StockTransferItem} (điều chuyển 2 pha \texttt{BR-14}); và (4D) \texttt{CycleCountPlan} -- \texttt{CycleCountSession} -- \texttt{CycleCountLine} cùng nhật ký quét bất biến \texttt{ScanVerification}.
+
+\includeDiagram{07_class_operations_cycle}{Sơ đồ lớp Cụm 4: Chứng từ Nghiệp vụ Nhập--QC--Xuất--Điều chuyển và Kiểm kê M1}{fig:class-operations-cycle}
+\FloatBarrier
+
+\section{Quan hệ giữa các lớp}
+
+Trong thiết kế hướng đối tượng của SmartWMS 3D, các quan hệ UML giữa các lớp được ánh xạ chặt chẽ xuống cả mô hình quan hệ SQLAlchemy và ràng buộc toàn vẹn tham chiếu PostgreSQL (Bảng~\ref{tab:class-relations}). Đặc biệt, hệ thống phân biệt rõ giữa \textbf{hợp thành xóa lan truyền} (chi tiết chứng từ phụ thuộc hoàn toàn vòng đời vào chứng từ cha) với \textbf{hợp thành cấu trúc vật lý bảo vệ bằng \texttt{ON DELETE RESTRICT}} (không cho phép xóa kho hoặc kệ khi còn vị trí/tồn kho bên dưới để bảo toàn lịch sử truy xuất theo \texttt{BR-24}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Tổng hợp các quan hệ hướng đối tượng, bội số và chính sách toàn vẹn trong mã nguồn}
+  \label{tab:class-relations}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}p{2.3cm}>{\raggedright\arraybackslash}p{4.1cm}>{\centering\arraybackslash}p{1.5cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Loại quan hệ} & \textbf{Cặp lớp tiêu biểu} & \textbf{Bội số} & \textbf{Cài đặt ORM / PostgreSQL \& Ý nghĩa nghiệp vụ} \\
+    \midrule
+    Hợp thành Master--Detail (Composition) & \texttt{InboundOrder} $\blacklozenge$-- \texttt{InboundOrderItem}; \texttt{OutboundOrder} $\blacklozenge$-- \texttt{OutboundOrderItem} / \texttt{PickTask}; \texttt{StockTransfer} $\blacklozenge$-- \texttt{StockTransferItem}; \texttt{BatchRecall} $\blacklozenge$-- \texttt{BatchRecallImpact}; \texttt{CycleCountSession} $\blacklozenge$-- \texttt{CycleCountLine} & \texttt{1} -- \texttt{0..*} hoặc \texttt{1..*} & \texttt{cascade="all, delete-orphan"} ở SQLAlchemy và \texttt{ON DELETE CASCADE} ở FK: các dòng chi tiết không có ý nghĩa độc lập ngoài chứng từ gốc. \\
+    Hợp thành Phiên \& Bảo mật & \texttt{User} $\blacklozenge$-- \texttt{UserSession}, \texttt{RefreshToken}, \texttt{PasswordResetToken}, \texttt{PasswordHistory} & \texttt{1} -- \texttt{0..*} & \texttt{cascade="all, delete-orphan"}, \texttt{ON DELETE CASCADE}; riêng \texttt{RefreshToken} tự liên kết \texttt{0..1 -> 0..1} qua \texttt{replaced\_by\_id} để truy vết xoay vòng token. \\
+    Hợp thành Không gian 4 cấp (Safe Guard) & \texttt{Warehouse} $\blacklozenge$-- \texttt{WarehouseZone} $\blacklozenge$-- \texttt{WarehouseRack} $\blacklozenge$-- \texttt{WarehouseLevel} $\blacklozenge$-- \texttt{WarehouseBin} & \texttt{1} -- \texttt{0..*} & Cấu trúc chứa vật lý nhưng dùng \code{ON DELETE RESTRICT} kết hợp 3 trigger \code{*_no_cross_wh_reparent} để cấm xóa nhầm hoặc di chuyển cha xuyên kho (\code{BR-24}). \\
+    Kết tập (Aggregation) & \texttt{ProductCategory} $\lozenge$-- \texttt{ProductCategory} (\code{parent}/\code{children}); \texttt{ConnectionManager} $\lozenge$-- \texttt{WebSocket}; \texttt{LogoutContext} $\lozenge$-- \texttt{CurrentUser} & \texttt{0..1} -- \texttt{0..*} / \texttt{1} -- \texttt{0..*} & Đối tượng con tồn tại độc lập với đối tượng chứa; cây danh mục cấm tự tham chiếu bằng \code{CheckConstraint("parent_id IS NULL OR parent_id <> id")}. \\
+    Đa--Đa có thuộc tính (Associative) & \texttt{User}--\texttt{Role} (\texttt{UserRole}); \texttt{Role}--\texttt{Permission} (\texttt{RolePermission}); \texttt{User}--\texttt{Warehouse} (\texttt{UserWarehouse}); \texttt{Alert}--\texttt{User} (\texttt{AlertDelivery}); \texttt{WarehouseBin}--\texttt{Batch} (\texttt{InventoryStock}) & \texttt{N} -- \texttt{M} tách thành \texttt{1:N} + \texttt{N:1} & Mỗi bảng liên kết mang thuộc tính nghiệp vụ riêng (\code{assigned_by}, \code{granted_at}, \code{is_read}, hoặc bộ ba \code{qty_on_hand}, \code{qty_reserved}, \code{qty_quarantined} duy nhất trên cặp \code{(bin_id, batch_id)}). \\
+    Kế thừa \& Mixin (Generalization) & \texttt{Exception} $\triangleleft$-- \texttt{AppException} $\triangleleft$-- 11 lớp con; \texttt{CreatedAtMixin} $\triangleleft$-- \texttt{TimestampMixin}; \code{logging.Formatter} $\triangleleft$-- \code{Json/ConsoleLogFormatter} & \texttt{is-a} & Tái sử dụng cấu trúc khóa chính UUID, dấu thời gian UTC trên 76 bảng và xử lý đa hình ngoại lệ/định dạng log tại runtime. \\
+    Phi chuẩn hóa có kiểm soát & \texttt{Warehouse} -- \code{WarehouseBin.warehouse_id}; \texttt{Warehouse}/\texttt{Product} -- \texttt{InventoryStock} & \texttt{1} -- \texttt{0..*} & Tránh JOIN 4--5 bảng khi truy vấn 3D Twin hoặc lọc tồn kho; bảo toàn 100\% tính nhất quán bằng 3 trigger PostgreSQL. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Sơ đồ tuần tự và sơ đồ trạng thái}
+
+Để làm rõ tương tác thời gian chạy giữa tầng Router, tầng Service, giao dịch PostgreSQL và kênh đẩy WebSocket 3D Digital Twin, mục này trình bày 4 sơ đồ tuần tự tách pha gọn gàng cho các luồng giao dịch đa bảng trọng tâm (sử dụng khung điều khiển UML \texttt{ALT}, \texttt{OPT}, \texttt{LOOP}) cùng 2 sơ đồ máy trạng thái cho vòng đời lô hàng và 3 chứng từ nghiệp vụ chính.
+
+\subsection{Sơ đồ tuần tự luồng Nhập kho, Kiểm định QC và Split Putaway}
+
+Chu trình nhập hàng (\texttt{UC-06}, \texttt{UC-07}, \texttt{UC-08}) trong \nolinkurl{backend/app/application/services/operations_service.py} được tách thành 2 sơ đồ chuyên biệt để làm rõ từng cơ chế giao dịch:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Tiếp nhận, sinh QR HMAC và Kiểm định QC (Hình~\ref{fig:seq-inbound-qc}):} Minh họa hàm \texttt{receive\_inbound\_order()} kiểm tra dung sai nhập dư (\texttt{BR-12}) và sinh mã QR HMAC (\texttt{BR-17}), nối tiếp bằng \texttt{create\_qc\_inspection()} với nhánh \texttt{ALT} phân tách \texttt{PASS}/\texttt{CONDITIONAL\_PASS} so với \texttt{FAIL} (cách ly + cảnh báo \texttt{QC\_FAIL}) và khung \texttt{OPT} ghi đè \texttt{override\_qc\_inspection()} có kiểm soát Maker--Checker (\texttt{BR-15}).
+  \item \textbf{Split Putaway, khóa 3 cấp và đồng bộ 3D (Hình~\ref{fig:seq-putaway-3d-sync}):} Minh họa hàm \texttt{putaway\_inbound\_order()} thực thi vòng lặp \texttt{LOOP} theo \texttt{to\_bin\_id} tăng dần khóa phân cấp \texttt{Rack} $\rightarrow$ \texttt{Level} $\rightarrow$ \texttt{Bin} (\texttt{validate\_bin\_putaway}, \texttt{BR-05}--\texttt{BR-07}), tiếp nối khóa chuẩn \texttt{lock\_stocks\_canonical()} (\texttt{BR-02}), hoàn tất giao dịch ACID và phát sự kiện \texttt{PUTAWAY\_COMPLETED} kèm tăng \texttt{scene\_sequence} qua PostgreSQL \texttt{LISTEN/NOTIFY} tới 3D Digital Twin (\texttt{BR-16}).
+\end{itemize}
+
+\includeDiagram{08_seq_inbound_qc}{Sơ đồ tuần tự Pha 1A: Tiếp nhận Nhập kho, Sinh Lô/QR HMAC và Kiểm định QC}{fig:seq-inbound-qc}
+\FloatBarrier
+
+\includeDiagram{09_seq_putaway_3d_sync}{Sơ đồ tuần tự Pha 1B: Split Putaway, Khóa 3 cấp Rack--Level--Bin và Đồng bộ 3D Digital Twin}{fig:seq-putaway-3d-sync}
+\FloatBarrier
+
+\subsection{Sơ đồ tuần tự luồng Xuất kho FEFO/FIFO -- Pick Tasks -- Dispatch}
+
+Hình~\ref{fig:seq-outbound-fefo-pick} đặc tả chu trình xuất kho (\texttt{UC-10}, \texttt{UC-11}) qua các hàm \texttt{allocate\_outbound\_order}, \texttt{complete\_pick\_task} và \texttt{dispatch\_outbound\_order}. Trong Pha 1, toàn bộ ứng viên tồn kho hợp lệ (\texttt{RELEASED}, \texttt{expiry\_date > today}) của mọi dòng hàng được gom và khóa trong \textbf{một lượt \texttt{lock\_stocks\_canonical} duy nhất}, rollback nguyên tử nếu thiếu tồn. Pha 2 minh họa khung \texttt{ALT} giữa \texttt{COMPLETED} và \texttt{SHORT\_PICKED} (giải phóng ngay \texttt{qty\_reserved} của phần thiếu theo \texttt{BR-13}). Pha 3 thực hiện \texttt{session.flush()} trước khi kiểm tra tổng tồn lô để chuyển sang \texttt{DEPLETED} (vì phiên làm việc tắt \texttt{autoflush}) và phát \texttt{OUTBOUND\_DISPATCHED} cập nhật 3D Digital Twin.
+
+\includeDiagram{10_seq_outbound_fefo_pick}{Sơ đồ tuần tự luồng Xuất kho FEFO/FIFO, Thực thi Pick Tasks (Short-Pick) và Dispatch}{fig:seq-outbound-fefo-pick}
+\FloatBarrier
+
+\subsection{Sơ đồ tuần tự luồng Thu hồi Lô 2 bước}
+
+Hình~\ref{fig:seq-batch-recall-2step} minh họa cơ chế thu hồi khẩn cấp 2 bước (\texttt{UC-14}, \texttt{BR-11}) trong \nolinkurl{backend/app/application/services/batch_inventory_service.py}. Bước 1 (\texttt{initiate\_batch\_recall}) thực hiện phong tỏa tức thời trong một giao dịch: hủy các \texttt{PickTask} còn mở, hoàn giữ chỗ và chuyển 100\% tồn khả dụng sang \texttt{qty\_quarantined}. Bước 2 (\texttt{approve\_batch\_recall}) kiểm tra tách bạch người tạo -- người duyệt bằng \texttt{enforce\_maker\_checker} (khung \texttt{ALT}), quét dựng bảng ảnh hưởng \texttt{batch\_recall\_impacts} (\texttt{BIN\_STOCK}, \texttt{OUTBOUND\_ORDER}, \texttt{TRANSFER}), tạo cảnh báo \texttt{CRITICAL} (\texttt{BR-18}) và phát \texttt{BATCH\_RECALLED} để 3D Twin tô đỏ thẫm \texttt{\#be123c}. Bước 3 (\texttt{OPT}) đóng hồ sơ sang \texttt{CLOSED}.
+
+\includeDiagram{11_seq_batch_recall_2step}{Sơ đồ tuần tự Quy trình Thu hồi Lô 2 bước (Immediate Hold -- Maker--Checker Approve -- Close)}{fig:seq-batch-recall-2step}
+\FloatBarrier
+
+\subsection{Sơ đồ trạng thái vòng đời Lô hàng và Chứng từ nghiệp vụ}
+
+Bốn máy trạng thái trọng tâm được cưỡng chế đồng thời bởi \texttt{CheckConstraint} tại PostgreSQL và các hàm kiểm tra chuyển trạng thái (State Guard) tại tầng Service được tách gọn thành hai hình trực quan:
+\begin{itemize}[leftmargin=1.6em]
+  \item \textbf{Vòng đời Lô hàng \& Phiếu Nhập kho (Hình~\ref{fig:state-batch-inbound}):} Trình bày 6 trạng thái của \texttt{Batch.status} (kèm quy tắc thu hồi từ mọi trạng thái chưa cạn về \texttt{RECALLED} theo \texttt{BR-11}) và 7 trạng thái của \texttt{InboundOrder.status} (\texttt{DRAFT} $\rightarrow$ \texttt{CONFIRMED} $\rightarrow$ \texttt{RECEIVING} $\rightarrow$ \texttt{QC\_PENDING}/\texttt{PUTAWAY} $\rightarrow$ \texttt{COMPLETED} hoặc \texttt{CANCELLED}).
+  \item \textbf{Vòng đời Phiếu Xuất kho \& Điều chuyển 2 pha (Hình~\ref{fig:state-outbound-transfer}):} Trình bày 6 trạng thái hoạt động của \texttt{OutboundOrder.status} (ghi chú rõ \texttt{PACKED} chỉ dự phòng ở \texttt{CheckConstraint}, luồng thực tế đi thẳng \texttt{PICKING} $\rightarrow$ \texttt{DISPATCHED}; mọi trạng thái chưa xuất hủy về \texttt{CANCELLED} kèm hoàn \texttt{qty\_reserved}) và 5 trạng thái của \texttt{StockTransfer.status} (bảo toàn hao hụt \texttt{TRANSIT\_LOSS} theo \texttt{BR-14}).
+\end{itemize}
+
+\includeDiagram{12_state_batch_inbound}{Sơ đồ trạng thái vòng đời Lô hàng (\texttt{Batch}) và Phiếu Nhập kho (\texttt{InboundOrder})}{fig:state-batch-inbound}
+\FloatBarrier
+
+\includeDiagram{13_state_outbound_transfer}{Sơ đồ trạng thái vòng đời Phiếu Xuất kho (\texttt{OutboundOrder}) và Điều chuyển 2 pha (\texttt{StockTransfer})}{fig:state-outbound-transfer}
+\FloatBarrier

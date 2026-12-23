@@ -1,0 +1,206 @@
+@startuml 07_class_exceptions_patterns
+' SmartWMS 3D — Sơ đồ Lớp Nguyên lý OOP & Mẫu Thiết kế Thực tế trong Codebase
+' Đối chiếu: domain/exceptions.py, core/logging.py, core/exceptions.py,
+'            infrastructure/db/base.py, infrastructure/websocket/connection_manager.py,
+'            main.py, api/v1/router.py, api/dependencies/auth.py
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName "DejaVu Sans"
+
+package "1. Cây kế thừa Ngoại lệ Miền & Đa hình Handler (domain/exceptions.py & core/exceptions.py)" #FEF2F2 {
+  class Exception <<Python Built-in>>
+
+  class AppException {
+    +code: str
+    +message: str
+    +status_code: int
+    +details: list[dict]
+    +__init__(code, message, status_code=400, details=None)
+  }
+
+  class BadRequestException {
+    +status_code = 400
+  }
+  class UnauthorizedException {
+    +status_code = 401
+  }
+  class ForbiddenException {
+    +status_code = 403
+  }
+  class NotFoundException {
+    +status_code = 404
+  }
+  class ConflictException {
+    +status_code = 409
+  }
+  class UnprocessableEntityException {
+    +status_code = 422
+  }
+
+  class MakerCheckerViolationException {
+    +code = "MAKER_CHECKER_VIOLATION"
+  }
+  class InsufficientStockException {
+    +code = "INVENTORY_INSUFFICIENT_STOCK"
+  }
+  class BinCapacityExceededException {
+    +code = "BIN_CAPACITY_EXCEEDED"
+  }
+  class InvalidStateTransitionException {
+    +code = "INVALID_STATE_TRANSITION"
+  }
+  class ResourceInUseException {
+    +code = "RESOURCE_IN_USE"
+  }
+
+  class "register_exception_handlers()" as ExcReg <<Polymorphic Handler>> {
+    +app_exception_handler(req, exc: AppException): JSONResponse
+    +validation_exception_handler(req, exc): JSONResponse
+    +integrity_error_handler(req, exc): JSONResponse
+    +dbapi_error_handler(req, exc): JSONResponse
+  }
+
+  Exception <|-- AppException
+  AppException <|-- BadRequestException
+  AppException <|-- UnauthorizedException
+  AppException <|-- ForbiddenException
+  AppException <|-- NotFoundException
+  AppException <|-- ConflictException
+  AppException <|-- UnprocessableEntityException
+  ForbiddenException <|-- MakerCheckerViolationException
+  ConflictException <|-- InsufficientStockException
+  ConflictException <|-- BinCapacityExceededException
+  ConflictException <|-- InvalidStateTransitionException
+  ConflictException <|-- ResourceInUseException
+  ExcReg ..> AppException : runtime dispatch
+}
+
+package "2. Strategy Pattern — Định dạng Log Đa hình (core/logging.py)" #EEF2FF {
+  abstract class "logging.Formatter" as LogFmt {
+    +format(record: LogRecord): str
+  }
+  abstract class "logging.Filter" as LogFlt {
+    +filter(record: LogRecord): bool
+  }
+  class JsonLogFormatter {
+    +format(record: LogRecord): str
+  }
+  class ConsoleLogFormatter {
+    +format(record: LogRecord): str
+  }
+  class SensitiveDataFilter {
+    +filter(record: LogRecord): bool
+  }
+  class "setup_logging()" as SetupLog <<Context>> {
+    +setup_logging(level, log_format)
+  }
+
+  LogFmt <|-- JsonLogFormatter
+  LogFmt <|-- ConsoleLogFormatter
+  LogFlt <|-- SensitiveDataFilter
+  SetupLog ..> LogFmt : chọn runtime theo LOG_FORMAT
+  SetupLog ..> SensitiveDataFilter
+}
+
+package "3. Observer / Pub-Sub — ConnectionManager (connection_manager.py)" #ECFDF5 {
+  class ConnectionManager <<Subject / Broker>> {
+    -_worker_id: str
+    -_warehouse_rooms: dict[str, set[WebSocket]]
+    -_alert_sockets: set[WebSocket]
+    -_alert_scopes: dict[WebSocket, tuple[bool, set[str]]]
+    -_opt_rooms: dict[str, set[WebSocket]]
+    -_pg_conn: asyncpg.Connection?
+    --
+    +start_pg_listener(database_url): bool
+    +stop_pg_listener(): None
+    +connect_warehouse(warehouse_id, ws): None
+    +disconnect_warehouse(warehouse_id, ws): None
+    +broadcast_warehouse(warehouse_id, event_type, payload): int
+    +connect_alerts(ws, has_global_scope, warehouse_ids): None
+    +broadcast_alert(payload): None
+    +broadcast_optimization(run_id, payload): None
+    -_publish_pg_notify(...): int?
+    -_on_pg_notification(...): None
+  }
+  interface WebSocket <<Observer>> {
+    +accept()
+    +send_json(message)
+  }
+  ConnectionManager "1" o-- "0..*" WebSocket : subscribers
+}
+
+package "4. Mixin Composition (infrastructure/db/base.py) & Factory Modules" #FFFBEB {
+  abstract class Base <<DeclarativeBase>> {
+    {field} +metadata: MetaData [NAMING_CONVENTION]
+  }
+  class UUIDPrimaryKeyMixin <<Mixin>> {
+    +id: Mapped[UUID]
+  }
+  class CreatedAtMixin <<Mixin>> {
+    +created_at: Mapped[datetime]
+  }
+  class TimestampMixin <<Mixin>> {
+    +updated_at: Mapped[datetime]
+  }
+  class "Application & Dependency Factories" as Factories <<Factory>> {
+    +create_app(): FastAPI
+    +build_api_router(settings): APIRouter
+    +require_permissions(*codes): Callable
+    +require_feature(flag): Callable
+  }
+  CreatedAtMixin <|-- TimestampMixin
+}
+
+package "5. GoF Strategy + Registry (OCP) — Cấp phát & Xuất Báo cáo" #F0FDFA {
+  abstract class AllocationStrategy <<ABC>> {
+    +{abstract} code: str
+    +{abstract} sort_key(candidate: AllocationCandidate): tuple
+    +order(candidates): list[AllocationCandidate]
+  }
+  class FefoAllocationStrategy {
+    +code = "FEFO"
+    +sort_key(candidate): tuple
+  }
+  class FifoAllocationStrategy {
+    +code = "FIFO"
+    +sort_key(candidate): tuple
+  }
+  class AllocationStrategyRegistry <<Registry / Context>> {
+    -_strategies: dict[str, AllocationStrategy]
+    +register(strategy: AllocationStrategy): None
+    +get(code: str): AllocationStrategy
+    +supported_codes: tuple[str, ...]
+  }
+
+  abstract class ReportExportStrategy <<ABC>> {
+    +{abstract} format_code: str
+    +{abstract} media_type: str
+    +{abstract} file_extension: str
+    +{abstract} export(title, headers, rows): bytes
+  }
+  class ExcelExportStrategy {
+    +format_code = "xlsx"
+    +export(title, headers, rows): bytes
+  }
+  class PdfExportStrategy {
+    +format_code = "pdf"
+    +export(title, headers, rows): bytes
+  }
+  class ReportExportRegistry <<Registry / Context>> {
+    -_strategies: dict[str, ReportExportStrategy]
+    +register(strategy: ReportExportStrategy): None
+    +get(fmt: str): ReportExportStrategy?
+    +supported_formats: tuple[str, ...]
+  }
+
+  AllocationStrategy <|-- FefoAllocationStrategy
+  AllocationStrategy <|-- FifoAllocationStrategy
+  AllocationStrategyRegistry "1" o-- "1..*" AllocationStrategy : strategies
+
+  ReportExportStrategy <|-- ExcelExportStrategy
+  ReportExportStrategy <|-- PdfExportStrategy
+  ReportExportRegistry "1" o-- "1..*" ReportExportStrategy : strategies
+}
+
+@enduml
